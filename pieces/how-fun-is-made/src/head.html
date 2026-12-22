@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How fun is made</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1714; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { height: min(100vh, calc(100vw * 16 / 9)); width: auto; aspect-ratio: 9 / 16; display: block; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+"use strict";
+const FPS = 24, W = 1080, H = 1920;
+const BPM = 120, BEAT = 60 / BPM, E8 = BEAT / 2, E16 = BEAT / 4;
+const DURATION = 17.5;
+const NFRAMES = Math.round(DURATION * FPS);
+const LOOP_T = NFRAMES / FPS;
+const SAFE = { top: 240, bottom: 420, right: 140 };
+const HAND = '"Ink Free", "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", "Comic Neue", cursive';
+const CX = 480;
+// [start, name, what it shows, scene]
+const SHOT_LIST = [
+  [0,     'street',  'a sad grey ball in the rain',   () => sceneStreet()],
+  [3,     'colour',  'paint makes it a beach ball',   () => sceneColour()],
+  [5.5,   'bounce',  'a giant spring throws it up',   () => sceneBounce()],
+  [8,     'giggles', 'feathers tickle it',            () => sceneGiggles()],
+  [10.5,  'gears',   'the gears spin up',             () => sceneGears()],
+  [10.75, 'gauge',   'the fun gauge goes over',       () => sceneGauge()],
+  [11,    'face',    'the ball stares',               () => sceneFace()],
+  [11.25, 'boss',    'the spark stares',              () => sceneBoss()],
+  [11.5,  'button',  'lights out, one red button',    () => sceneButton()],
+  [13,    'payoff',  'the colour gets out',           () => scenePayoff()],
+];
+const ERA_LIST = SHOT_LIST.map(([t0, , , fn], i) => [t0, i + 1 < SHOT_LIST.length ? SHOT_LIST[i + 1][0] : DURATION, fn]);
+const TIMELINE = {
+  width: W, height: H, fps: FPS, bpm: BPM, duration: DURATION, frames: NFRAMES, loop: LOOP_T, safe: SAFE,
+  format: 'beat-cut',
+  shots: SHOT_LIST.map(([t0, key, title], i) => ({ id: i + 1, key, era: i, t0, t1: ERA_LIST[i][1], title })),
+  cuts: SHOT_LIST.slice(1).map(([t0]) => t0),
+  morphs: [],
+  cues: { look: 1.25, hop: 2.0, paint: 4.0, ding: 6.75, hat: 9.75, press: 12.5, handle: 15.25 },
+  acts: [
+    { name: '1 Grey',   role: 'build',   t0: 0.0,  t1: 3.0 },
+    { name: '2 Made',   role: 'journey', t0: 3.0,  t1: 10.5 },
+    { name: '3 Rush',   role: 'peak',    t0: 10.5, t1: 11.5 },
+    { name: '4 Button', role: 'silence', t0: 11.5, t1: 13.0 },
+    { name: '5 Fun',    role: 'gift',    t0: 13.0, t1: 17.5 },
+  ],
+  board: [
+    { t: 1.0,   title: 'feeling meh', sound: 'rain, slow notes', next: 'cut' },
+    { t: 4.5,   title: 'add colour',  sound: 'splat',            next: 'cut' },
+    { t: 6.75,  title: 'add bounce',  sound: 'boing, ding',      next: 'cut' },
+    { t: 10.1,  title: 'add giggles', sound: 'full groove',      next: 'the rush' },
+    { t: 11.1,  title: 'the rush',    sound: 'four hits',        next: 'lights out' },
+    { t: 12.25, title: 'the button',  sound: 'silence',          next: 'doors burst' },
+    { t: 14.5,  title: 'fun gets out', sound: 'the loudest chord', next: 'loops' },
+  ],
+  narration: [],
+};
+window.TIMELINE = TIMELINE;
+

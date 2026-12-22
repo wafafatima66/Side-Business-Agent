@@ -1,0 +1,157 @@
+"""Database models. Every run, piece of content, review finding and metric is kept, never overwritten."""
+import os
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, Float, Integer, String, Text, UniqueConstraint, URL, create_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+from .config import settings
+
+if settings.db_name:
+    _url = URL.create("postgresql+psycopg", settings.db_user, settings.db_password, settings.db_host, settings.db_port, settings.db_name)
+else:  # hosts often give postgres://...; SQLAlchemy needs the driver's name in it
+    _url = settings.database_url.replace("postgres://", "postgresql://", 1).replace("postgresql://", "postgresql+psycopg://", 1)
+_is_sqlite = str(_url).startswith("sqlite")
+engine = create_engine(
+    _url,
+    connect_args={"check_same_thread": False} if _is_sqlite else {},
+    pool_pre_ping=True,  # a host may close idle connections
+)
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    def to_dict(self) -> dict:
+        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
+
+
+class Run(Base):
+    """One agent run: what ran, how it went, and what it cost."""
+    __tablename__ = "runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    agent: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | succeeded | failed
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    latency_s: Mapped[float] = mapped_column(Float, default=0.0)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ContentItem(Base):
+    """Something an agent made: an Instagram post, a blog post, a video."""
+    __tablename__ = "content_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(32))  # instagram_post | blog_post | video
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    alt_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hashtags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    media_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | approved | posted | rejected
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)  # LLM judge score (Phase 3)
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ReviewFinding(Base):
+    """One finding from the weekly Business Review. Open items are re-checked the next week."""
+    __tablename__ = "review_findings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    week: Mapped[str] = mapped_column(String(16), index=True)  # e.g. 2026-W51
+    severity: Mapped[str] = mapped_column(String(8), default="medium")  # high | medium | low
+    finding: Mapped[str] = mapped_column(Text)
+    suggestion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(8), default="open")  # open | done
+    source: Mapped[str] = mapped_column(String(32), default="chrome_review")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Connection(Base):
+    """Whether a platform's private numbers can be read for a business."""
+    __tablename__ = "connections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    platform: Mapped[str] = mapped_column(String(32))
+    label: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))  # connected | setup | error
+    detail: Mapped[str] = mapped_column(Text, default="")
+
+
+class Metric(Base):
+    """One number on one day, e.g. Instagram reach or Search Console clicks."""
+    __tablename__ = "metrics"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    source: Mapped[str] = mapped_column(String(32))  # instagram | search_console | google_analytics | play
+    name: Mapped[str] = mapped_column(String(64))
+    value: Mapped[float] = mapped_column(Float)
+    date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
+
+
+# Name in the API (and in Code Craft Space's blog-posts.json) -> column
+POST_FIELDS = {"slug": "slug", "title": "title", "description": "description", "author": "author", "date": "date",
+               "readTime": "read_time", "category": "category", "excerpt": "excerpt", "meta": "meta",
+               "keywords": "keywords", "faq": "faq", "content": "content"}
+
+
+class BlogPost(Base):
+    """A published post. Websites read these through public_api.py; unpublishing removes the row."""
+    __tablename__ = "blog_posts"
+    __table_args__ = (UniqueConstraint("business", "slug"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    slug: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    author: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
+    updated: Mapped[str] = mapped_column(String(10))
+    read_time: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    meta: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    keywords: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    faq: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    content: Mapped[str] = mapped_column(Text)  # HTML
+
+    def public(self, full: bool = True) -> dict:
+        out = {key: getattr(self, col) for key, col in POST_FIELDS.items() if full or key not in ("content", "faq")}
+        out["keywords"] = out["keywords"] or []
+        if full:
+            out["faq"] = out["faq"] or []
+        return {**out, "updated": self.updated}
+
+
+class ContactMessage(Base):
+    """A message from a website's contact form."""
+    __tablename__ = "contact_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(320))
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    company: Mapped[str] = mapped_column(String(200), default="")
+    package: Mapped[str] = mapped_column(String(200), default="")
+    timeline: Mapped[str] = mapped_column(String(200), default="")
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(8), default="new")  # new | read
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+def init_db() -> None:
+    if _is_sqlite:
+        os.makedirs("./data", exist_ok=True)
+    os.makedirs(settings.media_dir, exist_ok=True)
+    Base.metadata.create_all(engine)

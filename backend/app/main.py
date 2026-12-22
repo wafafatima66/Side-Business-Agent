@@ -1,0 +1,328 @@
+"""FastAPI backend for the dashboard."""
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from . import google_signin, public_api, scheduler, website
+from .agents import AGENTS
+from .agents.instagram import make_image
+from .businesses import BUSINESSES
+from .config import settings
+from .db import Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal, init_db
+from .connectors import Problem
+from .llm import model_for
+from .publisher import publish, publish_to_database, unpublish_from_database
+from .runner import create_run, execute_run, fail_interrupted_runs
+from .templates import STYLES
+
+os.makedirs(settings.media_dir, exist_ok=True)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    fail_interrupted_runs()
+    sched = scheduler.start() if settings.enable_scheduler else None
+    yield
+    if sched:
+        sched.shutdown(wait=False)
+
+
+app = FastAPI(title="Side-Business Agent", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(public_api.router)  # so the websites can be developed against this backend too
+app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
+
+
+class RunRequest(BaseModel):
+    business: str
+    agent: str
+
+
+class ContentEdit(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    caption: str = Field(min_length=1)
+
+
+class StyleChange(BaseModel):
+    style: str
+
+
+class StatusUpdate(BaseModel):
+    status: str
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "provider": settings.llm_provider, "fast_model": model_for("fast")}
+
+
+@app.get("/businesses")
+def businesses():
+    return BUSINESSES
+
+
+@app.post("/runs", status_code=202)
+def start_run(req: RunRequest, tasks: BackgroundTasks):
+    if req.business not in BUSINESSES or req.agent not in AGENTS:
+        raise HTTPException(400, "Unknown business or agent")
+    run_id = create_run(req.business, req.agent)
+    tasks.add_task(execute_run, run_id)
+    return {"id": run_id}
+
+
+@app.get("/runs")
+def list_runs(limit: int = 50):
+    with SessionLocal() as db:
+        return [r.to_dict() for r in db.scalars(select(Run).order_by(Run.started_at.desc()).limit(limit))]
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: int):
+    """One run and everything it made, so the dashboard can show the output."""
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        if not run:
+            raise HTTPException(404, "Not found")
+        items = db.scalars(select(ContentItem).where(ContentItem.run_id == run_id).order_by(ContentItem.created_at.desc()))
+        return {**run.to_dict(), "items": [i.to_dict() for i in items]}
+
+
+@app.get("/content")
+def list_content(business: str | None = None, kind: str | None = None, limit: int = 100):
+    with SessionLocal() as db:
+        q = select(ContentItem).order_by(ContentItem.created_at.desc()).limit(limit)
+        if business:
+            q = q.where(ContentItem.business == business)
+        if kind:
+            q = q.where(ContentItem.kind == kind)
+        return [r.to_dict() for r in db.scalars(q)]
+
+
+@app.post("/content/{item_id}/status")
+def set_content_status(item_id: int, body: StatusUpdate):
+    if body.status not in {"pending", "approved", "posted", "rejected"}:
+        raise HTTPException(400, "Bad status")
+    with SessionLocal() as db:
+        item = db.get(ContentItem, item_id)
+        if not item:
+            raise HTTPException(404, "Not found")
+        item.status = body.status
+        db.commit()
+        return item.to_dict()
+
+
+@app.post("/content/{item_id}/edit")
+def edit_content(item_id: int, body: ContentEdit):
+    with SessionLocal() as db:
+        item = db.get(ContentItem, item_id)
+        if not item:
+            raise HTTPException(404, "Not found")
+        if item.status == "posted":
+            raise HTTPException(400, "Already published. Change it on the site instead")
+        item.title, item.caption = body.title, body.caption
+        db.commit()
+        return item.to_dict()
+
+
+@app.get("/styles")
+def list_styles():
+    return {key: s["name"] for key, s in STYLES.items()}
+
+
+@app.post("/content/{item_id}/style")
+def change_style(item_id: int, body: StyleChange):
+    """Redraw an Instagram draft in another design, with the same words."""
+    if body.style not in STYLES:
+        raise HTTPException(400, "Unknown design")
+    with SessionLocal() as db:
+        item = db.get(ContentItem, item_id)
+        if not item:
+            raise HTTPException(404, "Not found")
+        if item.status != "pending" or not (item.extra or {}).get("words"):
+            raise HTTPException(400, "The design of this post can't be changed")
+        try:
+            item.media_path, old = make_image(item.business, body.style, item.extra["words"]), item.media_path
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        item.extra = {**item.extra, "style": body.style}
+        db.commit()
+        if old:
+            (Path(settings.media_dir) / old).unlink(missing_ok=True)
+        return item.to_dict()
+
+
+@app.post("/content/{item_id}/publish")
+def publish_content(item_id: int):
+    """Put a blog draft on the website: in the blog database, or committed to the website's repo."""
+    with SessionLocal() as db:
+        item = db.get(ContentItem, item_id)
+        if not item:
+            raise HTTPException(404, "Not found")
+        try:
+            in_database = (BUSINESSES[item.business].get("blog") or {}).get("store") == "database"
+            done = publish_to_database(db, item) if in_database else publish(item)
+        except (Problem, website.WebsiteError) as exc:
+            raise HTTPException(400, str(exc))
+        # The external id stops the daily check from logging this post a second time.
+        item.status, item.url, item.external_id = "posted", done["url"], done["external_id"]
+        item.extra = {**(item.extra or {}), "slug": done["slug"], "date": done["date"]}
+        db.commit()
+        return item.to_dict()
+
+
+@app.post("/content/{item_id}/unpublish")
+def unpublish_content(item_id: int):
+    with SessionLocal() as db:
+        item = db.get(ContentItem, item_id)
+        if not item:
+            raise HTTPException(404, "Not found")
+        try:
+            unpublish_from_database(db, item)
+        except (Problem, website.WebsiteError) as exc:
+            raise HTTPException(400, str(exc))
+        db.commit()
+        return item.to_dict()
+
+
+def _messages(business: str, method: str, path: str, local, **kw):
+    """Contact form messages: from the online website API once it is connected, otherwise from this database."""
+    if business not in BUSINESSES:
+        raise HTTPException(404, "Not found")
+    if not website.online():
+        return local()
+    try:
+        return website.call(method, f"{business}/messages{path}", **kw)
+    except website.WebsiteError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/messages")
+def list_messages(business: str):
+    return _messages(business, "GET", "", lambda: public_api.messages_of(business))
+
+
+@app.post("/messages/{message_id}/status")
+def set_message_status(message_id: int, business: str, body: public_api.MessageStatus):
+    return _messages(business, "POST", f"/{message_id}/status", lambda: public_api.mark_message(business, message_id, body), json=body.model_dump())
+
+
+@app.delete("/messages/{message_id}")
+def delete_message(message_id: int, business: str):
+    return _messages(business, "DELETE", f"/{message_id}", lambda: public_api.delete_message(business, message_id))
+
+
+@app.get("/tasks")
+def list_tasks(status: str | None = None):
+    """To-dos found by the weekly check."""
+    with SessionLocal() as db:
+        q = select(ReviewFinding).order_by(ReviewFinding.created_at.desc())
+        if status:
+            q = q.where(ReviewFinding.status == status)
+        return [t.to_dict() for t in db.scalars(q)]
+
+
+@app.post("/tasks/{task_id}/status")
+def set_task_status(task_id: int, body: StatusUpdate):
+    if body.status not in {"open", "done", "ignored"}:
+        raise HTTPException(400, "Bad status")
+    with SessionLocal() as db:
+        task = db.get(ReviewFinding, task_id)
+        if not task:
+            raise HTTPException(404, "Not found")
+        task.status = body.status
+        db.commit()
+        return task.to_dict()
+
+
+@app.get("/analytics")
+def analytics(days: int = 30):
+    """Every business's numbers, oldest first, plus when the automatic checks last worked."""
+    since = (datetime.utcnow() - timedelta(days=days)).date().isoformat()
+    out = {}
+    with SessionLocal() as db:
+        for key in BUSINESSES:
+            metrics: dict[str, list] = {}
+            for m in db.scalars(select(Metric).where(Metric.business == key, Metric.date >= since).order_by(Metric.date)):
+                metrics.setdefault(m.name, []).append({"date": m.date, "value": m.value})
+            out[key] = {
+                "metrics": metrics,
+                "connections": [c.to_dict() for c in db.scalars(select(Connection).where(Connection.business == key).order_by(Connection.id))],
+                "last_update": scheduler.last_run(db, key, ["analytics", "weekly_check"], "succeeded"),
+                "last_weekly_check": scheduler.last_run(db, key, ["weekly_check"], "succeeded"),
+            }
+    return out
+
+
+DASHBOARD = "http://localhost:3000/connections"
+
+
+@app.get("/google/status")
+def google_status():
+    return google_signin.status()
+
+
+@app.get("/google/connect")
+def google_connect():
+    """Sends you to Google's own sign-in page; your password never passes through here."""
+    try:
+        return RedirectResponse(google_signin.start())
+    except google_signin.SignInError as exc:
+        return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'error', 'why': str(exc)})}")
+
+
+@app.get("/google/callback")
+def google_callback(tasks: BackgroundTasks, state: str = "", code: str = "", error: str = ""):
+    if error or not code:
+        why = "You cancelled on Google's page" if error == "access_denied" else f"Google didn't sign you in ({error or 'no code'})"
+        return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'error', 'why': why})}")
+    try:
+        email = google_signin.finish(state, code)
+    except google_signin.SignInError as exc:
+        return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'error', 'why': str(exc)})}")
+    for key, biz in BUSINESSES.items():  # fetch the numbers straight away
+        if biz.get("site"):
+            tasks.add_task(execute_run, create_run(key, "analytics"))
+    return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'connected', 'email': email})}")
+
+
+@app.post("/google/disconnect")
+def google_disconnect():
+    google_signin.sign_out()
+    return google_signin.status()
+
+
+@app.get("/costs")
+def costs():
+    """Spend this month, by business and agent."""
+    month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(Run.business, Run.agent, func.count(Run.id), func.sum(Run.cost_usd))
+            .where(Run.started_at >= month_start)
+            .group_by(Run.business, Run.agent)
+        ).all()
+    breakdown = [
+        {"business": b, "agent": a, "runs": n, "cost_usd": round(c or 0, 4)} for b, a, n, c in rows
+    ]
+    total = round(sum(r["cost_usd"] for r in breakdown), 4)
+    return {
+        "month_total_usd": total,
+        "budget_usd": settings.monthly_budget_usd,
+        "budget_left_usd": round(max(settings.monthly_budget_usd - total, 0), 4),
+        "breakdown": breakdown,
+    }

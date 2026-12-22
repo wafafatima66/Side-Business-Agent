@@ -1,0 +1,8 @@
+{
+  "name": "how-fun-is-made",
+  "title": "How fun is made",
+  "format": { "width": 1080, "height": 1920, "fps": 24, "bpm": 120, "duration": 17.5, "frames": 420 },
+  "storyFormat": "beat-cut journey (a token through stations, a rush, silence, payoff)",
+  "style": "cut-paper",
+  "review": { "safe": { "top": 240, "bottom": 420, "right": 140 }, "refs": {} }
+}

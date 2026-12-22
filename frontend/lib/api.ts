@@ -1,0 +1,79 @@
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean };
+export type Businesses = Record<string, Business>;
+
+export type Run = {
+  id: number; business: string; agent: string; status: "running" | "succeeded" | "failed";
+  summary: string | null; error: string | null; model: string | null; cost_usd: number; started_at: string; finished_at: string | null;
+};
+
+export type ContentItem = {
+  id: number; run_id: number | null; business: string; kind: "instagram_post" | "blog_post" | "video"; title: string | null;
+  caption: string | null; alt_text: string | null; hashtags: string[] | null; media_path: string | null; url: string | null; external_id: string | null;
+  status: "pending" | "approved" | "posted" | "rejected"; extra: (Record<string, string> & { words?: object }) | null; created_at: string;
+};
+
+export type Task = {
+  id: number; business: string; week: string; severity: "high" | "medium" | "low"; finding: string;
+  suggestion: string | null; status: "open" | "done" | "ignored"; source: string;
+};
+
+export type ContactMessage = {
+  id: number; business: string; name: string; email: string; phone: string; company: string; package: string; timeline: string;
+  message: string; status: "new" | "read"; created_at: string;
+};
+
+export type Point = { date: string; value: number };
+export type Connection = { platform: string; label: string; status: "connected" | "setup" | "error"; detail: string };
+export type Analytics = Record<string, { metrics: Record<string, Point[]>; connections: Connection[]; last_update: string | null; last_weekly_check: string | null }>;
+export type Costs = { month_total_usd: number; budget_usd: number };
+
+async function read<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, { cache: "no-store", ...init });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail;
+    throw new Error(typeof detail === "string" ? detail : `${path}: ${res.status}`);
+  }
+  return res.json();
+}
+
+export function get<T>(path: string) {
+  return read<T>(path);
+}
+
+export function post<T>(path: string, body: unknown) {
+  return read<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+export function remove<T>(path: string) {
+  return read<T>(path, { method: "DELETE" });
+}
+
+/** What each create button makes. Agents that aren't built yet have ready: false. */
+/** Videos are made by Claude itself, so their button opens the Claude chat set in frontend/.env.local. */
+export const CLAUDE_CHAT = process.env.NEXT_PUBLIC_CLAUDE_CHAT ?? "";
+export const VIDEO_REQUEST =
+  "Make another Fun Factory video with the animate skill. Don't ask questions: choose a new theme that we haven't used, then add it to the dashboard as a draft with a caption and hashtags.";
+
+export const CREATE: Record<string, { label: string; ready: boolean }> = {
+  blog: { label: "Create blog post", ready: true },
+  instagram: { label: "Create Instagram post", ready: true },
+  video: { label: "Create video", ready: !!CLAUDE_CHAT },
+};
+
+export const AGENT_LABEL: Record<string, string> = {
+  blog: "Blog post", instagram: "Instagram post", video: "Video", analytics: "Daily analytics", weekly_check: "Weekly check",
+};
+
+/** The API stores UTC without a time zone. */
+export const asDate = (utc: string) => new Date(utc.endsWith("Z") ? utc : utc + "Z");
+
+export function ago(utc: string | null): string {
+  if (!utc) return "never";
+  const min = Math.round((Date.now() - asDate(utc).getTime()) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} h ago`;
+  return `${Math.round(min / 1440)} days ago`;
+}
