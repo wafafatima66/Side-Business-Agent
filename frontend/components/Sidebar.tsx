@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { COLORS } from "@/components/ui";
-import { Businesses, Task } from "@/lib/api";
+import { Businesses, ONLINE, Task, post } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 const ICONS = {
@@ -19,6 +19,7 @@ export default function Sidebar() {
   const path = usePathname();
   const { data: tasks } = usePoll<Task[]>("/tasks?status=open");
   const { data: biz } = usePoll<Businesses>("/businesses", 30000);
+  const signOut = async () => { await post("/logout", {}).catch(() => {}); window.location.href = "/login"; };
   const item = (href: string, icon: keyof typeof ICONS, label: string) => (
     <Link key={href} href={href} className={path === href ? "active" : ""} aria-current={path === href ? "page" : undefined}>
       <Icon name={icon} />{label}
@@ -43,8 +44,9 @@ export default function Sidebar() {
         <div className="side-label">Settings</div>
         {item("/connections", "connections", "Connections")}
         {item("/activity", "activity", "Activity")}
+        {ONLINE && <button className="sign-out" onClick={signOut}>Sign out</button>}
       </nav>
-      <p className="side-note">Analytics update daily and to-dos weekly while the backend is on. Content is only made when you press a button.</p>
+      <p className="side-note">Analytics update daily and to-dos weekly {!ONLINE && " while the backend is on"}. Content is only made when you press a button.</p>
     </aside>
   );
 }

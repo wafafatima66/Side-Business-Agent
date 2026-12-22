@@ -1,3 +1,5 @@
+/** True in the version on the web host, which has a login. */
+export const ONLINE = process.env.NEXT_PUBLIC_ONLINE === "1";
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean };
@@ -31,6 +33,7 @@ export type Costs = { month_total_usd: number; budget_usd: number };
 
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, { cache: "no-store", ...init });
+  if (res.status === 401) window.location.href = "/login"; // signed out, or the login ran out
   if (!res.ok) {
     const detail = (await res.json().catch(() => null))?.detail;
     throw new Error(typeof detail === "string" ? detail : `${path}: ${res.status}`);
@@ -58,7 +61,7 @@ export const VIDEO_REQUEST =
 
 export const CREATE: Record<string, { label: string; ready: boolean }> = {
   blog: { label: "Create blog post", ready: true },
-  instagram: { label: "Create Instagram post", ready: true },
+  instagram: { label: "Create Instagram post", ready: !ONLINE },
   video: { label: "Create video", ready: !!CLAUDE_CHAT },
 };
 

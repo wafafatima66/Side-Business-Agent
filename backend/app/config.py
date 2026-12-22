@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=("../.env", ".env", "host.env"), extra="ignore")
+    model_config = SettingsConfigDict(env_file=("../.env", ".env", "host.env", "../host.env"), extra="ignore")
 
     # Which provider serves the model: "ollama" (free, local), "openrouter" (free tier),
     # "anthropic" (Claude API) or "bedrock" (Claude on AWS).
@@ -59,11 +59,20 @@ class Settings(BaseSettings):
     google_oauth_client_file: str = "./data/google-oauth-client.json"
     google_user_file: str = "./data/google-user.json"
 
+    # The online dashboard: website-api/main.py turns this on. It then needs a password (see login.py).
+    hosted: bool = False
+    dashboard_password_hash: str = ""
+
     # Secret that a website's server sends with contact form messages (see public_api.py)
     code_craft_space_api_key: str = ""
     # The website API on the web host (see website.py). Empty: the dashboard uses its own database.
     website_api_url: str = ""
     website_admin_key: str = ""
+    # Where "website deploy" uploads that API over SSH
+    deploy_ssh: str = ""  # username@server
+    deploy_port: int = 22
+    deploy_key: str = ""  # path of the private key file
+    deploy_site: str = ""  # sidebusiness-ai-agent.fatimaamir.com
 
     github_token: str | None = None  # optional, raises GitHub API rate limits
     enable_scheduler: bool = True

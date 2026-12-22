@@ -1,5 +1,5 @@
 """Runs one agent through the graph and records everything: the run, its cost and what it made."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
@@ -69,9 +69,11 @@ def _save_connections(db, business: str, states: list[dict]) -> None:
 
 
 def fail_interrupted_runs() -> None:
-    """A run left as 'running' when the backend stopped will never finish."""
+    """A run left as 'running' when the backend stopped will never finish. Online, another process may still be
+    busy with it, so there only old ones count."""
+    before = datetime.utcnow() - timedelta(minutes=30 if settings.hosted else 0)
     with SessionLocal() as db:
-        db.execute(update(Run).where(Run.status == "running").values(
+        db.execute(update(Run).where(Run.status == "running", Run.started_at <= before).values(
             status="failed", error="Stopped because the backend was closed", finished_at=datetime.utcnow()))
         db.commit()
 

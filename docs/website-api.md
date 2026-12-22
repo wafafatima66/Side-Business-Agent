@@ -118,16 +118,21 @@ Then change these files:
 
 Put the API online before you deploy these changes. Vercel can't reach `localhost`, so the build would fail.
 
-## Hosting the API
+## Hosting
 
-Only the small website API goes online: `website-api/main.py` and the few files it needs. The dashboard has no login, so it stays on your computer and talks to the online API with its own secret key (`WEBSITE_ADMIN_KEY`).
+One Python app on the host serves both parts at the same address:
 
-Run these in the `backend` folder:
+- **The website API**, open to your websites as described above.
+- **The dashboard**, behind a password. Without the login, everything except the API, `/health` and `/login` is refused (`backend/app/login.py`).
+
+Uploads go straight from your computer over SSH. The `DEPLOY_` lines in `.env` say where. Run these in the `backend` folder.
+
+**The first time**
 
 1. `.venv\Scripts\python.exe -m app.website keys` makes the secret keys and `data/host.env`.
-2. On the host, create a **PostgreSQL** database. Put its name, user and password in `data/host.env`.
-3. `.venv\Scripts\python.exe -m app.website pack` makes `data/website-api.zip`.
-4. On the host, make a folder `api` in the website's folder, **next to** `public_html`, not inside it. Unpack the zip there and add `host.env`.
+2. On the host, create a **PostgreSQL** database. Put its name, user and password in `data/host.env`. `DB_HOST=/run/postgresql` is right for this host: its PostgreSQL has no `localhost` address.
+3. `.venv\Scripts\python.exe -m app.website settings` uploads `host.env` to the website's folder, outside `public_html`, so it can't be opened from the web.
+4. `.venv\Scripts\python.exe -m app.website deploy` uploads the API to `api`, next to `public_html`.
 5. On the host's Python page:
 
    | Setting | Value |
@@ -140,7 +145,20 @@ Run these in the `backend` folder:
    | Requirements file | `requirements.txt` |
 
    Start it, then press Install requirements, then restart it.
-6. `https://<your address>/health` should show `{"ok":true}`.
-7. `.venv\Scripts\python.exe -m app.website connect https://<your address>` sends all posts and switches the dashboard over.
+6. `https://<your address>/health` should show `{"ok":true,...}`.
+7. `.venv\Scripts\python.exe -m app.website connect https://<your address>` sends all posts online.
+8. `.venv\Scripts\python.exe -m app.website password` asks for the dashboard's password, then uploads the settings, the AI key and the Google files.
+9. `.venv\Scripts\python.exe -m app.website move` copies your drafts, numbers and to-dos online, once.
 
-After a change to the API code, pack and upload again; `host.env` and the database stay as they are.
+**After every change**
+
+`.venv\Scripts\python.exe -m app.website deploy`
+
+It builds the dashboard's pages, checks here and on the host that the new version starts, installs new Python packages, swaps it in, restarts it, and checks that the new version is online. `host.env` and the database stay as they are.
+
+**Good to know**
+
+- Forgot the password, or want to sign everyone out? Run the `password` command again.
+- After changing `.env`, or signing in to Google again on your computer, run the `settings` command.
+- Instagram images need Chromium, which the host doesn't have, so they are still made on your computer.
+- The dashboard on your computer keeps its own drafts and numbers. After `move`, use the online one.

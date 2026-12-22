@@ -55,12 +55,14 @@ def status() -> dict:
     except SignInError as exc:
         return {"client": False, "signed_in": False, "problem": str(exc)}
     saved = _saved()
-    return {"client": bool(client), "desktop": bool(client and client["desktop"]),
+    return {"online": Settings().hosted, "client": bool(client), "desktop": bool(client and client["desktop"]),
             "signed_in": bool(saved), "email": (saved or {}).get("email")}
 
 
 def start() -> str:
     """The address of Google's sign-in page."""
+    if Settings().hosted:
+        raise SignInError("Google only allows this sign-in on your own computer. Sign in there, then send it here with: python -m app.website settings")
     client = _client()
     if not client:
         raise SignInError("Save the OAuth client file as backend/data/google-oauth-client.json first")

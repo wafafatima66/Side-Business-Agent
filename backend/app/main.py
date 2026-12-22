@@ -7,19 +7,18 @@ from urllib.parse import urlencode
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from . import google_signin, public_api, scheduler, website
+from . import google_signin, login, public_api, scheduler, website
 from .agents import AGENTS
 from .agents.instagram import make_image
 from .businesses import BUSINESSES
 from .config import settings
 from .db import Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal, init_db
 from .connectors import Problem
-from .llm import model_for
 from .publisher import publish, publish_to_database, unpublish_from_database
 from .runner import create_run, execute_run, fail_interrupted_runs
 from .templates import STYLES
@@ -37,13 +36,17 @@ async def lifespan(app: FastAPI):
         sched.shutdown(wait=False)
 
 
-app = FastAPI(title="Side-Business Agent", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="Side-Business Agent", lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.hosted else {}))
+if settings.hosted:
+    app.add_middleware(login.LoginRequired)
+    app.include_router(login.router)
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 app.include_router(public_api.router)  # so the websites can be developed against this backend too
 app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
 
@@ -68,7 +71,7 @@ class StatusUpdate(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "provider": settings.llm_provider, "fast_model": model_for("fast")}
+    return {"ok": True, "version": public_api.VERSION}
 
 
 @app.get("/businesses")
@@ -80,6 +83,8 @@ def businesses():
 def start_run(req: RunRequest, tasks: BackgroundTasks):
     if req.business not in BUSINESSES or req.agent not in AGENTS:
         raise HTTPException(400, "Unknown business or agent")
+    if settings.hosted and req.agent == "instagram":
+        raise HTTPException(400, "Instagram images can't be made online yet. Use the dashboard on your computer for these")
     run_id = create_run(req.business, req.agent)
     tasks.add_task(execute_run, run_id)
     return {"id": run_id}
@@ -268,7 +273,7 @@ def analytics(days: int = 30):
     return out
 
 
-DASHBOARD = "http://localhost:3000/connections"
+DASHBOARD = "/connections" if settings.hosted else "http://localhost:3000/connections"
 
 
 @app.get("/google/status")
@@ -326,3 +331,15 @@ def costs():
         "budget_left_usd": round(max(settings.monthly_budget_usd - total, 0), 4),
         "breakdown": breakdown,
     }
+
+
+if settings.hosted:
+    UI = Path("ui").resolve()  # the dashboard's pages, built by website.py
+
+    @app.get("/{path:path}")  # last, so every endpoint above comes first
+    def page(path: str):
+        file = next((f for f in (UI / (path or "index.html"), UI / f"{path}.html") if f.is_file() and f.resolve().is_relative_to(UI)), None)
+        if not file:
+            return FileResponse(UI / "404.html", 404)
+        lasting = path.startswith("_next/static/")  # these names change with their content
+        return FileResponse(file, headers={"Cache-Control": "private, max-age=31536000, immutable"} if lasting else None)

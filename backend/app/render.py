@@ -1,10 +1,12 @@
 """Turn an infographic design into a PNG with a headless browser."""
-from playwright.sync_api import sync_playwright
-
 from .templates import FIT, STYLES, build_html
 
 
 def render_post(style: str, words: dict, brand: str, domain: str, out_path: str, size: int = 1080) -> str:
+    try:
+        from playwright.sync_api import sync_playwright  # needs Chromium, which the web host doesn't have
+    except ImportError:
+        raise ValueError("Instagram images can't be made online yet. Use the dashboard on your computer for these") from None
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:

@@ -204,3 +204,6 @@ h1 .dot { width: 13px; height: 13px; }
 
 /* Contact form messages */
 .message { white-space: pre-wrap; margin-top: 6px; }
+
+.sidebar nav .sign-out { margin: 4px 0 0; padding: 9px 12px; border: 0; background: none; color: var(--muted); text-align: left; font-size: inherit; }
+.sidebar nav .sign-out:hover { color: var(--ink); }

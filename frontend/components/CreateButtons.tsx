@@ -2,7 +2,7 @@
 import { useState } from "react";
 import RunDrawer from "@/components/RunDrawer";
 import { copyText } from "@/components/ui";
-import { Businesses, CLAUDE_CHAT, CREATE, Run, VIDEO_REQUEST, post } from "@/lib/api";
+import { Businesses, CLAUDE_CHAT, CREATE, ONLINE, Run, VIDEO_REQUEST, post } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 /** Everything you can make for one business. Nothing is made until a button is pressed. */
@@ -36,7 +36,7 @@ export default function CreateButtons({ id, businesses, onClose }: { id: string;
     <>
       {agents.map((a) => (
         <button key={a} className="primary wide" disabled={!CREATE[a]?.ready} onClick={() => create(a)}>
-          {running(a) ? <><span className="spinner" aria-hidden /> Working… view</> : <>{CREATE[a]?.label ?? a}{!CREATE[a]?.ready && " · coming soon"}</>}
+          {running(a) ? <><span className="spinner" aria-hidden /> Working… view</> : <>{CREATE[a]?.label ?? a}{!CREATE[a]?.ready && (ONLINE ? " · on your computer" : " · coming soon")}</>}
         </button>
       ))}
       {agents.includes("video") && CLAUDE_CHAT && (asked

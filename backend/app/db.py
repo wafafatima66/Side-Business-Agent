@@ -1,8 +1,9 @@
 """Database models. Every run, piece of content, review finding and metric is kept, never overwritten."""
 import os
+from contextlib import contextmanager
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String, Text, UniqueConstraint, URL, create_engine
+from sqlalchemy import JSON, DateTime, Float, Integer, String, Text, UniqueConstraint, URL, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from .config import settings
@@ -150,8 +151,35 @@ class ContactMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class LoginFailure(Base):
+    """A recent wrong password on the online dashboard, to stop guessing (see login.py)."""
+    __tablename__ = "login_failures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    address: Mapped[str] = mapped_column(String(64), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+
+LOCKS = {"tables": 7301, "checks": 7302}
+
+
+@contextmanager
+def only_one(name: str, wait: bool = False):
+    """The web host runs the app in several processes. Yields True in just one of them at a time."""
+    if engine.dialect.name != "postgresql":
+        yield True
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        got = conn.scalar(text(f"SELECT {'pg_advisory_lock' if wait else 'pg_try_advisory_lock'}({LOCKS[name]})")) is not False
+        try:
+            yield got
+        finally:
+            if got:
+                conn.execute(text(f"SELECT pg_advisory_unlock({LOCKS[name]})"))
+
+
 def init_db() -> None:
     if _is_sqlite:
         os.makedirs("./data", exist_ok=True)
     os.makedirs(settings.media_dir, exist_ok=True)
-    Base.metadata.create_all(engine)
+    with only_one("tables", wait=True):
+        Base.metadata.create_all(engine)

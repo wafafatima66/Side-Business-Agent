@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { API, Businesses, Run, post } from "@/lib/api";
+import { API, Businesses, ONLINE, Run, post } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 const link = (href: string, text: string) => <a href={href} target="_blank" rel="noreferrer">{text}</a>;
@@ -33,7 +33,7 @@ const STEPS: { title: string; gives: string; steps: React.ReactNode[] }[] = [
     ],
   },
 ];
-type GoogleStatus = { client: boolean; desktop?: boolean; signed_in: boolean; email?: string | null; problem?: string };
+type GoogleStatus = { online?: boolean; client: boolean; desktop?: boolean; signed_in: boolean; email?: string | null; problem?: string };
 
 function GoogleSignIn({ onChange }: { onChange: () => void }) {
   const { data, reload } = usePoll<GoogleStatus>("/google/status", 15000);
@@ -53,13 +53,14 @@ function GoogleSignIn({ onChange }: { onChange: () => void }) {
           <b>Search Console</b>
           <div className="muted">
             {data.signed_in ? <>Signed in as {data.email || "your Google account"}. The dashboard can only read search data.</>
+              : data.online ? <>Google only allows this sign-in on your own computer. Sign in on the dashboard there, then run <code>python -m app.website settings</code>.</>
               : data.client ? <>Sign in once with the Google account that owns your websites in Search Console.</>
               : data.problem ?? <>First save the sign-in file in <code>backend/data</code>. See &quot;Search Console: sign in with Google&quot; below.</>}
           </div>
           {data.client && data.desktop === false && <div className="muted">This client isn&apos;t a Desktop app, so Google may refuse the sign-in. Create a Desktop app client.</div>}
         </div>
         {data.signed_in ? <button onClick={signOut}>Sign out</button>
-          : <a className={`btn primary${data.client ? "" : " disabled"}`} aria-disabled={!data.client} href={data.client ? `${API}/google/connect` : undefined}>Sign in with Google</a>}
+          : data.online ? null : <a className={`btn primary${data.client ? "" : " disabled"}`} aria-disabled={!data.client} href={data.client ? `${API}/google/connect` : undefined}>Sign in with Google</a>}
       </div>
       {note && <p className={`notice${note.bad ? " bad" : ""}`} role="status">{note.text}</p>}
     </div>
@@ -80,7 +81,7 @@ export default function ConnectionsPage() {
       </header>
       <GoogleSignIn onChange={refresh} />
       <h2>How to connect</h2>
-      <p className="muted how-note">Put keys in the <code>.env</code> file yourself, then press Update all numbers; no restart needed.</p>
+      <p className="muted how-note">Put keys in the <code>.env</code> file on your computer yourself, then {ONLINE ? <>run <code>python -m app.website settings</code> there to send them here.</> : "press Update all numbers; no restart needed."}</p>
       {STEPS.map((s) => (
         <details className="card how" key={s.title}>
           <summary><b>{s.title}</b><small>{s.gives}</small></summary>

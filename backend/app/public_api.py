@@ -14,6 +14,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path as FilePath
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query, Response
@@ -199,6 +200,10 @@ app = FastAPI(title="Side-Business API", lifespan=_lifespan)
 app.include_router(router)
 
 
+_version_file = FilePath(__file__).parent.parent / "VERSION"  # written by website.py's pack, read once at start
+VERSION = _version_file.read_text().strip() if _version_file.exists() else "local"
+
+
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "version": VERSION}

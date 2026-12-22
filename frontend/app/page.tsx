@@ -4,7 +4,7 @@ import { useState } from "react";
 import CreateButtons from "@/components/CreateButtons";
 import RunDrawer from "@/components/RunDrawer";
 import { BizName, Media, Spark, TaskRow } from "@/components/ui";
-import { Analytics, Businesses, ContentItem, Costs, Point, Run, Task, ago } from "@/lib/api";
+import { Analytics, Businesses, ContentItem, Costs, ONLINE, Point, Run, Task, ago } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 const RANK = { high: 0, medium: 1, low: 2 };
@@ -57,7 +57,7 @@ export default function Overview() {
         <div><h1>Overview</h1><p className="muted">All your businesses in one place</p></div>
         <span className="chip">{checking ? <><span className="spinner" aria-hidden /> Checking your sites…</> : `Analytics updated ${ago(updates.slice(-1)[0] ?? null)}`}</span>
       </header>
-      {failed && <p className="notice bad">Can&apos;t reach the backend. Is it running on port 8000?</p>}
+      {failed && <p className="notice bad">Can&apos;t reach the backend.{!ONLINE && " Is it running on port 8000?"}</p>}
 
       <section className="stats">
         {cards.map((c) => (

@@ -10,8 +10,8 @@ from sqlalchemy import select
 
 from .businesses import BUSINESSES
 from .config import settings
-from .db import Run, SessionLocal
-from .runner import run_agent
+from .db import Run, SessionLocal, only_one
+from .runner import fail_interrupted_runs, run_agent
 
 DAILY, WEEKLY = timedelta(hours=20), timedelta(days=7)
 RETRY_AFTER = timedelta(hours=2)
@@ -31,6 +31,14 @@ def _due(db, business: str, agents: list[str], every: timedelta) -> bool:
 
 
 def run_due_checks() -> None:
+    with only_one("checks") as mine:
+        if mine:
+            _run_due_checks()
+
+
+def _run_due_checks() -> None:
+    if settings.hosted:
+        fail_interrupted_runs()
     for business in BUSINESSES:
         with SessionLocal() as db:
             weekly = _due(db, business, ["weekly_check"], WEEKLY)

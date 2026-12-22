@@ -12,6 +12,8 @@ pieces/*/frames/
 pieces/*/renders/
 pieces/*/review/
 .next/
+.next-dev/
+frontend/out/
 next-env.d.ts
 .DS_Store
 *.tsbuildinfo
