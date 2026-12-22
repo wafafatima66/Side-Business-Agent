@@ -5,7 +5,8 @@ dashboard's own endpoints have no login, so app.main must not be put online.
 
     GET  /api/v1/{site}/posts           published posts, newest first, without their content
     GET  /api/v1/{site}/posts/{slug}    one full post
-    POST /api/v1/{site}/contact         saves a contact form message (needs the site's X-Api-Key)
+    POST /api/v1/{site}/contact         saves a contact form message (needs the site's X-Api-Key, or
+                                        for a static site, one of the addresses in contact_from)
 
 The dashboard uses the rest, with the X-Admin-Key: PUT and DELETE a post, and read, mark and delete messages.
 """
@@ -17,7 +18,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
 from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
@@ -29,6 +31,7 @@ from .db import POST_FIELDS, BlogPost, ContactMessage, SessionLocal, init_db
 router = APIRouter(prefix="/api/v1", tags=["websites"])
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MESSAGES_PER_MINUTE = 20
+MESSAGES_PER_VISITOR = 3  # a minute, for forms that send from the browser
 _recent: dict[str, deque] = defaultdict(deque)
 
 
@@ -61,6 +64,38 @@ class PostIn(BaseModel):
 
 class MessageStatus(BaseModel):
     status: Literal["new", "read"]
+
+
+def visitor(request: Request) -> str:
+    """The visitor's address as the web server saw it: the last one, as earlier ones can be made up."""
+    seen = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    return (seen or (request.client.host if request.client else "") or "unknown")[:64]
+
+
+class ContactCORS:
+    """Lets the browsers of static sites call their own contact endpoint, and nothing else."""
+
+    def __init__(self, app):
+        self.app = app
+        self.sites = {f"/api/v1/{site}/contact": CORSMiddleware(app, allow_origins=biz["contact_from"], allow_methods=["POST"], allow_headers=["Content-Type"])
+                      for site, biz in BUSINESSES.items() if biz.get("contact_from")}
+
+    async def __call__(self, scope, receive, send):
+        await self.sites.get(scope.get("path"), self.app)(scope, receive, send)
+
+
+def _too_many(who: str, limit: int) -> bool:
+    now = time.monotonic()
+    if len(_recent) > 5000:  # forget visitors who are long gone
+        for key in [k for k, times in _recent.items() if not times or now - times[-1] > 60]:
+            del _recent[key]
+    seen = _recent[who]
+    while seen and now - seen[0] > 60:
+        seen.popleft()
+    if len(seen) >= limit:
+        return True
+    seen.append(now)
+    return False
 
 
 def _admin(x_admin_key: str = Header("")):
@@ -105,23 +140,23 @@ def get_post(site: str, slug: str, response: Response):
 
 
 @router.post("/{site}/contact", status_code=201)
-def contact(site: str, form: ContactForm, x_api_key: str = Header("")):
+def contact(site: str, form: ContactForm, request: Request, x_api_key: str = Header(""), origin: str = Header("")):
     biz = _site(site, "contact")
-    key = (getattr(Settings(), biz["api_key"]) or "").strip()
-    if not key:
+    from_browser = biz.get("contact_from")
+    key = "" if from_browser else (getattr(Settings(), biz["api_key"]) or "").strip()
+    if from_browser:
+        if origin not in from_browser:
+            return _refuse(403, "This form only works on its own website.")
+    elif not key:
         return _refuse(503, f"The contact form isn't set up yet: add {biz['api_key'].upper()} to .env")
-    if not secrets.compare_digest(x_api_key.encode(), key.encode()):
+    elif not secrets.compare_digest(x_api_key.encode(), key.encode()):
         return _refuse(401, "Wrong or missing X-Api-Key")
     if not EMAIL.match(form.email) or not form.message:
         return _refuse(400, "A valid email and a message are required.")
     if form.website:
         return {"success": True}  # don't tell the bot it was caught
-    seen, now = _recent[site], time.monotonic()
-    while seen and now - seen[0] > 60:
-        seen.popleft()
-    if len(seen) >= MESSAGES_PER_MINUTE:
+    if (from_browser and _too_many(f"{site} {visitor(request)}", MESSAGES_PER_VISITOR)) or _too_many(site, MESSAGES_PER_MINUTE):
         return _refuse(429, "Too many messages. Try again in a minute.")
-    seen.append(now)
     with SessionLocal() as db:
         db.add(ContactMessage(business=site, **form.model_dump(exclude={"website"})))
         db.commit()
@@ -170,7 +205,7 @@ def messages_of(site: str) -> dict:
     biz = _site(site, "contact")
     with SessionLocal() as db:
         q = select(ContactMessage).where(ContactMessage.business == site).order_by(ContactMessage.created_at.desc()).limit(300)
-        return {"ready": bool(getattr(Settings(), biz["api_key"])), "messages": [m.to_dict() for m in db.scalars(q)]}
+        return {"ready": bool(biz.get("contact_from") or getattr(Settings(), biz["api_key"])), "messages": [m.to_dict() for m in db.scalars(q)]}
 
 
 @router.post("/{site}/messages/{message_id}/status", dependencies=[Depends(_admin)])
@@ -198,6 +233,7 @@ async def _lifespan(_: FastAPI):
 
 app = FastAPI(title="Side-Business API", lifespan=_lifespan)
 app.include_router(router)
+app.add_middleware(ContactCORS)
 
 
 _version_file = FilePath(__file__).parent.parent / "VERSION"  # written by website.py's pack, read once at start

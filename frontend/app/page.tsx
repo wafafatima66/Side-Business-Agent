@@ -44,7 +44,7 @@ export default function Overview() {
     { label: "AI spend", value: costs ? `$${costs.month_total_usd.toFixed(2)}` : undefined, note: "this month" },
   ];
 
-  const drafts = (content ?? []).filter((c) => c.status === "pending");
+  const drafts = (content ?? []).filter((c) => c.status === "pending" && biz?.[c.business]?.agents.length);
   const updates = Object.values(analytics ?? {}).map((a) => a.last_update).filter(Boolean).sort() as string[];
   const checking = runs?.some((r) => r.status === "running" && ["analytics", "weekly_check"].includes(r.agent));
   const top = [...(tasks ?? [])]
@@ -71,7 +71,7 @@ export default function Overview() {
 
       <h2>Create content</h2>
       <section className="grid">
-        {ids.map((id) => (
+        {ids.filter((id) => biz![id].agents.length > 0).map((id) => (
           <div className="card" key={id}>
             <strong><BizName id={id} businesses={biz} /></strong>
             <p className="muted one-line">{biz![id].site ? <a href={biz![id].site!} target="_blank" rel="noreferrer">{biz![id].site!.replace(/https:\/\/(www\.)?/, "")}</a> : "No website"}</p>

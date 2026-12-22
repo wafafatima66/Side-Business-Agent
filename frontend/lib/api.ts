@@ -2,7 +2,7 @@
 export const ONLINE = process.env.NEXT_PUBLIC_ONLINE === "1";
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean };
+export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean; api_key?: string };
 export type Businesses = Record<string, Business>;
 
 export type Run = {
@@ -57,7 +57,7 @@ export function remove<T>(path: string) {
 /** Videos are made by Claude itself, so their button opens the Claude chat set in frontend/.env.local. */
 export const CLAUDE_CHAT = process.env.NEXT_PUBLIC_CLAUDE_CHAT ?? "";
 export const VIDEO_REQUEST =
-  "Make another Fun Factory video with the animate skill. Don't ask questions: choose a new theme that we haven't used, then add it to the dashboard as a draft with a caption and hashtags.";
+  "Make another Fun Factory video with the animate skill. Don't ask questions: choose a new theme that we haven't used, then add it to the online dashboard as a draft with a caption and hashtags (python -m app.website add-video, in D:\\Business AI AGENT\\backend).";
 
 export const CREATE: Record<string, { label: string; ready: boolean }> = {
   blog: { label: "Create blog post", ready: true },

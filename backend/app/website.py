@@ -3,15 +3,17 @@
 With WEBSITE_API_URL set, publishing, unpublishing and contact messages go through the online API. Without it,
 everything stays in the local database.
 
-    python -m app.website keys                 make the two secret keys and data/host.env, the host's settings file
+    python -m app.website keys                 make the secret keys that are missing, and data/host.env, the host's settings file
     python -m app.website pack                 make data/website-api.zip, the files to upload
     python -m app.website deploy               pack, check, upload over SSH, restart and check that it is online
     python -m app.website password             choose the online dashboard's password, then upload the settings
     python -m app.website settings             upload data/host.env, the AI key and the Google files again after a change
     python -m app.website move                 copy this computer's drafts, numbers and to-dos online, once
+    python -m app.website add-video BUSINESS FILE.mp4 TITLE CAPTION.txt "#tag #tag"   put a video online as a draft
     python -m app.website connect https://...  check the online API, send it all posts, then switch the dashboard over
 """
 import getpass
+import json
 import os
 import re
 import secrets
@@ -88,7 +90,13 @@ def keys() -> None:
         if not getattr(Settings(), name.lower()):
             _set_env(name, secrets.token_hex(32))
     if HOST_ENV.exists():
-        print(f"{HOST_ENV} is already there, so it was left alone.")
+        there = HOST_ENV.read_text(encoding="utf-8")
+        new = [n for n in names if not re.search(rf"^{n}=.+", there, re.MULTILINE)]
+        for name in new:
+            _set_env(name, getattr(Settings(), name.lower()), HOST_ENV)
+        print(f"Added to .env and {HOST_ENV.name}: {', '.join(new) or 'nothing, every key is there already'}")
+        if new:
+            settings()
         return
     values = "\n".join(f"{n}={getattr(Settings(), n.lower())}" for n in names)
     HOST_ENV.write_text("# Settings for the website API on the web host. Private: never share or commit this file.\n"
@@ -99,7 +107,7 @@ def keys() -> None:
 
 def build_pages() -> Path:
     """The dashboard as plain files, which the online app serves itself."""
-    env = {**os.environ, "NEXT_PUBLIC_ONLINE": "1", "NEXT_PUBLIC_API_URL": "", "NEXT_PUBLIC_CLAUDE_CHAT": "", "BUSINESS_IDS": ",".join(BUSINESSES)}
+    env = {**os.environ, "NEXT_PUBLIC_ONLINE": "1", "NEXT_PUBLIC_API_URL": "", "BUSINESS_IDS": ",".join(BUSINESSES)}
     print("Building the dashboard's pages (about a minute)...", flush=True)
     done = subprocess.run([shutil.which("npm") or "npm", "run", "build"], cwd=FRONTEND, env=env, capture_output=True, encoding="utf-8", errors="replace")
     if done.returncode:
@@ -199,6 +207,20 @@ def password() -> None:
     print(f"Sign in at https://{Settings().deploy_site}")
 
 
+def add_video(business: str, file: str, title: str, caption_file: str, hashtags: str = "") -> None:
+    source = Path(file)
+    if source.suffix != ".mp4" or not source.is_file():
+        raise WebsiteError("Give the path of an .mp4 file")
+    if business not in BUSINESSES:
+        raise WebsiteError(f"Unknown business. Use one of: {', '.join(BUSINESSES)}")
+    name = f"{business}-{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:60]}-{secrets.token_hex(3)}.mp4"
+    app, target = f"{_site_folder()}/api", Settings().deploy_ssh
+    _ssh("ssh", target, f"mkdir -p {shlex.quote(app + '/data/media')}")
+    _ssh("scp", str(source), f"{target}:{app}/data/media/{name}")
+    details = {"business": business, "title": title, "caption": Path(caption_file).read_text(encoding="utf-8").strip(), "hashtags": hashtags.split(), "file": name}
+    print(_ssh("ssh", target, f"cd {shlex.quote(app)} && ~/virtualenv/{shlex.quote(app)}/3.12/bin/python -m app.add_video", input=json.dumps(details).encode()))
+
+
 def move() -> None:
     from .move_data import dump
     app = f"{_site_folder()}/api"
@@ -257,6 +279,6 @@ def connect(url: str) -> None:
 
 if __name__ == "__main__":
     try:
-        {"keys": keys, "pack": pack, "deploy": deploy, "settings": settings, "password": password, "move": move, "connect": connect}[sys.argv[1]](*sys.argv[2:])
+        {"keys": keys, "pack": pack, "deploy": deploy, "settings": settings, "password": password, "move": move, "add-video": add_video, "connect": connect}[sys.argv[1]](*sys.argv[2:])
     except WebsiteError as exc:
         sys.exit(str(exc))

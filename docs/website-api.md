@@ -1,14 +1,18 @@
-# Website API: Code Craft Space
+# Website API
 
-The blog posts and contact messages live in Side-Business Agent's database. The website reads and sends them through three endpoints.
+Blog posts and contact messages live in one online database, in one table each. The business's name in the address keeps them apart.
 
-**Base URL:** `http://localhost:8000` while developing. Once hosted, for example `https://sidebusiness-ai-agent.fatimaamir.com`.
+**Base URL:** `https://sidebusiness-ai-agent.fatimaamir.com` (on your own computer: `http://localhost:8000`)
 
-| What | Method | Path | Key needed |
+| Business | Show posts | Contact form | How the form proves itself |
 |---|---|---|---|
-| All posts | GET | `/api/v1/code-craft-space/posts` | No |
-| One post | GET | `/api/v1/code-craft-space/posts/{slug}` | No |
-| Contact form | POST | `/api/v1/code-craft-space/contact` | Yes, `X-Api-Key` |
+| Code Craft Space | `GET /api/v1/code-craft-space/posts` | `POST /api/v1/code-craft-space/contact` | `X-Api-Key`: `CODE_CRAFT_SPACE_API_KEY` |
+| Product Shelf | `GET /api/v1/product-shelf/posts` | `POST /api/v1/product-shelf/contact` | `X-Api-Key`: `PRODUCT_SHELF_API_KEY` |
+| Patchlet | none | `POST /api/v1/patchlet/contact` | no key: must be sent from Patchlet's own website or app |
+
+One post: add its slug, for example `/api/v1/code-craft-space/posts/restaurant-gift-cards-sell-more`. Reading posts needs no key.
+
+What to change in each website: [Code Craft Space](connect-code-craft-space.md), [Product Shelf](connect-product-shelf.md), [Patchlet](connect-patchlet.md). The examples below use Code Craft Space.
 
 ## 1. All posts
 
@@ -51,72 +55,9 @@ Only `email` and `message` are required (message: up to 5,000 characters). An op
 | 401 | Wrong or missing key |
 | 422 | A field is too long or the wrong type |
 | 429 | More than 20 messages in a minute |
-| 503 | `CODE_CRAFT_SPACE_API_KEY` isn't set in the API's `.env` |
+| 503 | The site's key isn't set on the host: run the `keys` command below |
 
-Call it from the website's **server** (`src/app/api/contact/route.ts`), never from the browser, so the key stays secret.
-
-## Using it in Code Craft Space (Next.js)
-
-Settings, in `.env.local` and in Vercel. Don't start the names with `NEXT_PUBLIC_`:
-
-```
-BLOG_API_URL=http://localhost:8000
-SITE_API_KEY=<the value of CODE_CRAFT_SPACE_API_KEY in .env>
-```
-
-`src/lib/blog.ts`:
-
-```ts
-const BASE = `${process.env.BLOG_API_URL}/api/v1/code-craft-space`;
-
-export type PostSummary = {
-  slug: string; title: string; description: string; author: string; date: string; updated: string;
-  readTime: string; category: string; excerpt: string; meta: string; keywords: string[];
-};
-export type Post = PostSummary & { content: string; faq: { q: string; a: string }[] };
-
-// Checked again every 5 minutes. If the API is down, visitors keep seeing the last saved page.
-const options = { next: { revalidate: 300 } };
-
-export async function getPosts(): Promise<PostSummary[]> {
-  const res = await fetch(`${BASE}/posts?limit=500`, options);
-  if (!res.ok) throw new Error(`Blog API: ${res.status}`);
-  return (await res.json()).posts;
-}
-
-export async function getPost(slug: string): Promise<Post | null> {
-  const res = await fetch(`${BASE}/posts/${encodeURIComponent(slug)}`, options);
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Blog API: ${res.status}`);
-  return res.json();
-}
-```
-
-Then change these files:
-
-1. `src/app/blog/page.tsx`: make the page `async` and use `const posts = await getPosts()`.
-2. `src/app/blog/[slug]/page.tsx`: use `await getPost(slug)`, and `await getPosts()` for the related posts and `generateStaticParams`. `faq` is now always a list, so check `post.faq.length` instead of `post.faq`.
-3. `src/app/sitemap.ts`: add one entry per post. This also fixes "No blog posts in the sitemap":
-
-   ```ts
-   const posts = await getPosts();
-   return [...staticRoutes, ...posts.map((p) => ({ url: `${baseUrl}/blog/${p.slug}`, lastModified: p.updated }))];
-   ```
-
-4. `src/app/api/contact/route.ts`: replace the Google Sheets and Resend parts with:
-
-   ```ts
-   const res = await fetch(`${process.env.BLOG_API_URL}/api/v1/code-craft-space/contact`, {
-     method: "POST",
-     headers: { "Content-Type": "application/json", "X-Api-Key": process.env.SITE_API_KEY ?? "" },
-     body: JSON.stringify({ name, email, phone: sanitizedPhone, company, package: selectedPackage, timeline, message }),
-     cache: "no-store",
-   });
-   if (!res.ok) return NextResponse.json({ success: false, error: "Your message couldn't be sent. Please try again." }, { status: 502 });
-   return NextResponse.json({ success: true });
-   ```
-
-Put the API online before you deploy these changes. Vercel can't reach `localhost`, so the build would fail.
+Call it from the website's **server**, never from the browser, so the key stays secret. Only Patchlet's form is sent from the browser: it needs no key, gives **403** from any other website, and takes 3 messages a minute from one visitor.
 
 ## Hosting
 
@@ -159,6 +100,8 @@ It builds the dashboard's pages, checks here and on the host that the new versio
 **Good to know**
 
 - Forgot the password, or want to sign everyone out? Run the `password` command again.
+- `keys` can be run again: it only adds keys that are missing, for example for a new website.
+- `add-video` puts a finished video online as a draft.
 - After changing `.env`, or signing in to Google again on your computer, run the `settings` command.
 - Instagram images need Chromium, which the host doesn't have, so they are still made on your computer.
 - The dashboard on your computer keeps its own drafts and numbers. After `move`, use the online one.

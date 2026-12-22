@@ -36,7 +36,7 @@ def keep_known_links(body: str, allowed: set[str]) -> str:
 def published_profile(biz: dict) -> str:
     """The site profile and list of covered topics that the blog skill keeps in the site's repo."""
     blog = biz.get("blog")
-    if not blog:
+    if not blog or "posts" not in blog:  # every post is in the database, so ALREADY COVERED lists them
         return ""
     try:
         resp = httpx.get(f"https://raw.githubusercontent.com/{biz['repo']}/{blog['branch']}/{blog.get('topics', blog['posts'])}", timeout=20)

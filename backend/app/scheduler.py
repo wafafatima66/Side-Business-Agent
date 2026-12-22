@@ -4,13 +4,14 @@ Content is never created here; you start that from the dashboard. Instead of fix
 30 minutes (and at start-up) for checks that are due, so a laptop that was off simply catches up.
 """
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import select
 
 from .businesses import BUSINESSES
 from .config import settings
-from .db import Run, SessionLocal, only_one
+from .db import ReviewFinding, Run, SessionLocal, only_one
 from .runner import fail_interrupted_runs, run_agent
 
 DAILY, WEEKLY = timedelta(hours=20), timedelta(days=7)
@@ -30,6 +31,25 @@ def _due(db, business: str, agents: list[str], every: timedelta) -> bool:
     return (not ok or now - ok >= every) and (not tried or now - tried >= RETRY_AFTER)
 
 
+def remind_videos(now: datetime | None = None) -> None:
+    """Puts the weekly video on the to-do list on its day. Ticking it off lasts until next week."""
+    now = now or datetime.now(ZoneInfo(settings.timezone))
+    week = now.strftime("%G-W%V")
+    with SessionLocal() as db:
+        for business, biz in BUSINESSES.items():
+            if "video_day" not in biz or now.weekday() < biz["video_day"]:
+                continue
+            task = db.scalar(select(ReviewFinding).where(ReviewFinding.business == business, ReviewFinding.source == "video"))
+            if not task:
+                task = ReviewFinding(business=business, source="video", finding="Make this week's video", severity="medium",
+                                     suggestion="Press Create video: Claude makes it and adds it here as a draft.")
+                db.add(task)
+            elif task.week == week or task.status == "ignored":
+                continue
+            task.week, task.status = week, "open"
+        db.commit()
+
+
 def run_due_checks() -> None:
     with only_one("checks") as mine:
         if mine:
@@ -37,6 +57,7 @@ def run_due_checks() -> None:
 
 
 def _run_due_checks() -> None:
+    remind_videos()
     if settings.hosted:
         fail_interrupted_runs()
     for business in BUSINESSES:

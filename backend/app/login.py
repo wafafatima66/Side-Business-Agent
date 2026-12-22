@@ -19,6 +19,7 @@ from starlette.datastructures import MutableHeaders
 
 from .config import settings
 from .db import LoginFailure, SessionLocal
+from .public_api import visitor
 
 OPEN = {"/health", "/login"}
 OPEN_PREFIX = "/api/v1/"  # the websites' API, which checks its own keys (public_api.py)
@@ -116,12 +117,6 @@ def login_page():
     return _page()
 
 
-def _address(request: Request) -> str:
-    """The visitor's address as the web server saw it: the last one, as earlier ones can be made up."""
-    seen = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
-    return (seen or (request.client.host if request.client else "") or "unknown")[:64]
-
-
 def _try(password: str, address: str) -> str:
     """"" when the password is right, otherwise what to tell the visitor."""
     since = datetime.utcnow() - WINDOW
@@ -149,7 +144,7 @@ async def login(request: Request):
     if int(request.headers.get("content-length") or 10**9) > 5000:
         return _page("That password isn't right.", 401)
     password = parse_qs((await request.body()).decode(errors="replace")).get("password", [""])[0]
-    problem = await run_in_threadpool(_try, password, _address(request))
+    problem = await run_in_threadpool(_try, password, visitor(request))
     if problem:
         return _page(problem, 429 if problem.startswith("Too many") else 401)
     expires = str(int(time.time()) + DAYS * 86400)

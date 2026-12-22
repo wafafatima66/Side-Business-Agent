@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { usePoll } from "@/lib/usePoll";
-import { API, Businesses, CLAUDE_CHAT, ContentItem, Point, Task, post } from "@/lib/api";
+import { API, Businesses, CLAUDE_CHAT, ContentItem, Point, Task, VIDEO_REQUEST, post } from "@/lib/api";
 import { promptFor } from "@/lib/prompts";
 
 /** Each business keeps its colour everywhere. */
@@ -69,6 +69,24 @@ export function Spark({ points, label }: { points: Point[]; label: string }) {
   );
 }
 
+/** Claude makes the videos: this copies the request, then opens the chat to paste it in. */
+export function VideoButton() {
+  const [asked, setAsked] = useState<"" | "copied" | "not copied">("");
+  if (!CLAUDE_CHAT) return null;
+  const ask = async () => {
+    setAsked((await copyText(VIDEO_REQUEST)) ? "copied" : "not copied");
+    window.location.href = CLAUDE_CHAT;
+  };
+  return (
+    <>
+      <button className="primary wide" onClick={ask}>Create video</button>
+      {asked
+        ? <div className="ask" role="status"><b>{asked === "copied" ? "Request copied. Paste it in the Claude chat and press Enter." : "Copy this into the Claude chat and press Enter:"}</b><p>{VIDEO_REQUEST}</p><a href={CLAUDE_CHAT}>Open the chat again</a></div>
+        : <p className="muted">Opens your Claude chat, on the computer with the Claude app</p>}
+    </>
+  );
+}
+
 export function TaskRow({ task, businesses, onChange, compact }: { task: Task; businesses: Businesses | null; onChange: () => void; compact?: boolean }) {
   const set = async (status: Task["status"]) => { await post(`/tasks/${task.id}/status`, { status }); onChange(); };
   return (
@@ -77,7 +95,8 @@ export function TaskRow({ task, businesses, onChange, compact }: { task: Task; b
       <div className="task-body">
         <div className="task-title">{task.finding}</div>
         {!compact && task.suggestion && <div className="muted">{task.suggestion}</div>}
-        {!compact && task.status === "open" && businesses?.[task.business] && <Prompt text={promptFor(businesses[task.business], [task])} />}
+        {!compact && task.status === "open" && task.source === "video" && <div className="create"><VideoButton /></div>}
+        {!compact && task.status === "open" && task.source !== "video" && businesses?.[task.business] && <Prompt text={promptFor(businesses[task.business], [task])} />}
         {compact && <div className="muted"><BizName id={task.business} businesses={businesses} /></div>}
       </div>
       {task.source === "by_hand" ? <span className="pill">check by hand</span> : <span className={`pill ${task.severity}`}>{task.severity}</span>}
@@ -135,7 +154,7 @@ export function Output({ item, businesses, onChange }: { item: ContentItem; busi
   };
   const publish = async () => {
     setStep("publishing");
-    try { await post(`/content/${item.id}/publish`, {}); setMessage(inDatabase ? "Published to your blog API. The website shows it once it reads its posts from there." : "Committed to GitHub. The post is live in a few minutes."); onChange(); }
+    try { await post(`/content/${item.id}/publish`, {}); setMessage(inDatabase ? "Saved in your blog database. The website shows it once it reads its posts from there." : "Committed to GitHub. The post is live in a few minutes."); onChange(); }
     catch (e) { setMessage((e as Error).message); }
     setStep("");
   };
@@ -166,13 +185,13 @@ export function Output({ item, businesses, onChange }: { item: ContentItem; busi
         {item.media_path && <a className="btn" href={`${API}/media/${item.media_path}`} target="_blank" rel="noreferrer">{item.kind === "video" ? "Open video" : "Open image"}</a>}
         {item.caption && <button onClick={copy}>{copied ? "Copied ✓" : blog ? "Copy post" : "Copy caption"}</button>}
         {draft && !editing && item.caption && <button onClick={open}>Edit</button>}
-        {blog && draft && biz?.blog && !editing && <button className="primary" disabled={step !== ""} onClick={() => setStep("confirm")}>{step === "publishing" ? "Publishing…" : "Publish to site"}</button>}
+        {blog && draft && biz?.blog && !editing && <button className="primary" disabled={step !== ""} onClick={() => setStep("confirm")}>{step === "publishing" ? "Publishing…" : inDatabase ? "Accept and publish" : "Publish to site"}</button>}
         {item.status !== "posted" && !(blog && biz?.blog) && <button className={blog ? "" : "primary"} onClick={() => mark("posted")}>{blog ? "Mark published" : "Mark posted"}</button>}
         {item.status === "posted" && item.external_id?.startsWith("db:") && <button onClick={unpublish}>Unpublish</button>}
         {item.status === "pending" && <button onClick={() => mark("rejected")}>Reject</button>}
       </div>
       {step === "confirm" && (
-        <div className="notice"><p><b>Publish this post on {biz?.name}?</b> {inDatabase ? "It is added to your blog API, which your website reads its posts from. You can unpublish it later." : "It is committed to GitHub and goes live on your website."}</p>
+        <div className="notice"><p><b>Publish this post on {biz?.name}?</b> {inDatabase ? "It is saved in your blog database, which your website reads its posts from. You can unpublish it later." : "It is committed to GitHub and goes live on your website."}</p>
           <div className="row"><button className="primary" onClick={publish}>Yes, publish</button><button onClick={() => setStep("")}>Cancel</button></div></div>
       )}
       {blog && draft && biz && !biz.blog && <p className="notice">{biz.name} has no blog section on its website yet, so this can&apos;t be published from here. You can copy it.</p>}

@@ -17,6 +17,7 @@ export default function BusinessPage() {
   if (!biz) return <p className="muted">Loading…</p>;
   if (!biz[id]) return <p className="notice">There is no page here. <Link href="/">Go to the overview</Link></p>;
   const site = biz[id].site;
+  const creates = biz[id].agents.length > 0;
   return (
     <>
       <header className="head">
@@ -24,13 +25,13 @@ export default function BusinessPage() {
           <h1><BizName id={id} businesses={biz} /></h1>
           <p className="muted">{site ? <a href={site} target="_blank" rel="noreferrer">{site.replace(/^https?:\/\/(www\.)?/, "")}</a> : "No website"}</p>
         </div>
-        <nav className="row jump" aria-label="On this page"><a href="#analytics">Analytics</a><a href="#todo">To-do</a><a href="#content">Content</a>{biz[id].contact && <a href="#messages">Messages</a>}</nav>
+        <nav className="row jump" aria-label="On this page"><a href="#analytics">Analytics</a><a href="#todo">To-do</a>{creates && <a href="#content">Content</a>}{biz[id].contact && <a href="#messages">Messages</a>}</nav>
       </header>
       {failed && <p className="notice bad">Can&apos;t reach the backend.</p>}
       <Numbers id={id} businesses={biz} />
       <Todos id={id} businesses={biz} />
-      <Content id={id} businesses={biz} />
-      {biz[id].contact && <Messages id={id} />}
+      {creates && <Content id={id} businesses={biz} />}
+      {biz[id].contact && <Messages id={id} business={biz[id]} />}
     </>
   );
 }

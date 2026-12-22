@@ -47,6 +47,7 @@ else:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+app.add_middleware(public_api.ContactCORS)
 app.include_router(public_api.router)  # so the websites can be developed against this backend too
 app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
 
@@ -263,6 +264,8 @@ def analytics(days: int = 30):
         for key in BUSINESSES:
             metrics: dict[str, list] = {}
             for m in db.scalars(select(Metric).where(Metric.business == key, Metric.date >= since).order_by(Metric.date)):
+                if m.source == "blog" and "blog" not in BUSINESSES[key]["agents"]:
+                    continue
                 metrics.setdefault(m.name, []).append({"date": m.date, "value": m.value})
             out[key] = {
                 "metrics": metrics,

@@ -24,7 +24,11 @@ BUSINESSES: dict[str, dict] = {
         "ga4": "G-3DC668NFF8",
         "instagram": "cody_with_creative",
         "instagram_token": "instagram_token_product_shelf",
-        "agents": ["instagram"],
+        "blog": {"store": "database", "author": "Fatima Amir",
+                 "categories": ["Selling Online", "Product Catalogs", "Social Selling", "Small Business"]},
+        "contact": True,
+        "api_key": "product_shelf_api_key",
+        "agents": ["blog", "instagram"],
     },
     "patchlet": {
         "name": "Patchlet",
@@ -33,12 +37,17 @@ BUSINESSES: dict[str, dict] = {
         "folder": r"D:\Scrapbook App\web",
         "app_folder": r"D:\Scrapbook App\scrapbook",
         "ga4": "G-2MHN62VPMB",
+        # Blog writing is switched off for now: add "blog" to agents to bring it back. It publishes through GitHub.
         "blog": {"branch": "main", "posts": "src/content/posts.ts",
                  "categories": ["Journaling", "Scrapbooking", "Habits", "How-to", "Ideas"]},
+        "contact": True,
+        # A static site can't keep a key secret, so its form sends from the browser, and only from these places:
+        # the website, the Android app, and the site while you develop it.
+        "contact_from": ["https://patchlet-app.vercel.app", "https://localhost", "http://localhost:3000"],
         "instagram": "patchlet_app",
         "instagram_token": "instagram_token_patchlet",
         "play_package": "com.patchlet.app",
-        "agents": ["blog"],
+        "agents": [],
     },
     "fun-factory": {
         "name": "Fun Factory",
@@ -46,6 +55,7 @@ BUSINESSES: dict[str, dict] = {
         "repo": None,
         "instagram": "the.funfactory26",
         "instagram_token": "instagram_token_fun_factory",
+        "video_day": 1,  # Tuesday: puts "Make this week's video" on the to-do list (scheduler.py)
         "agents": ["video"],
     },
 }

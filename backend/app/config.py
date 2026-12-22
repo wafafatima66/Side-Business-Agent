@@ -65,6 +65,7 @@ class Settings(BaseSettings):
 
     # Secret that a website's server sends with contact form messages (see public_api.py)
     code_craft_space_api_key: str = ""
+    product_shelf_api_key: str = ""
     # The website API on the web host (see website.py). Empty: the dashboard uses its own database.
     website_api_url: str = ""
     website_admin_key: str = ""

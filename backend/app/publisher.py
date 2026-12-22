@@ -1,6 +1,6 @@
 """Publishes an approved blog draft. Only runs when you press Publish.
 
-Code Craft Space: the post is saved in the blog database, and the website reads it through public_api.py.
+Code Craft Space and Product Shelf: the post is saved in the blog database, and the website reads it through public_api.py.
 Patchlet: the post is committed to its GitHub repo as building blocks in a TypeScript file, and the host then
 deploys the site by itself. (publish() can also add HTML posts to a JSON file in a repo.)
 """
@@ -91,7 +91,7 @@ def add_ts_post(source: str, item: ContentItem, site: str) -> tuple[str, dict]:
     return source.replace(POSTS_START, POSTS_START + "\n".join(lines)), post
 
 
-def build_post(item: ContentItem, posts: list[dict], author: str) -> dict:
+def build_post(item: ContentItem, posts: list[dict], blog: dict) -> dict:
     extra = item.extra or {}
     today = date.fromisoformat(extra["date"]) if extra.get("date") else date.today()  # a post put back keeps its date
     slug = _slug(item, [p["slug"] for p in posts])
@@ -100,15 +100,15 @@ def build_post(item: ContentItem, posts: list[dict], author: str) -> dict:
     faq_block = FAQ.search(body)
     faq = [{"q": _plain(q), "a": _plain(a)} for q, a in QUESTION.findall(faq_block.group(1).strip() + "\n")] if faq_block else []
     description = extra.get("meta_description") or _plain(body)[:155]
-    categories = {p["category"] for p in posts}
+    categories = [*blog.get("categories", []), *(p["category"] for p in posts)]
     post = {
         "slug": slug,
         "title": item.title,
         "description": description,
-        "author": author,
+        "author": blog["author"],
         "date": today.isoformat(),
         "readTime": f"{minutes} min",
-        "category": extra.get("category") if extra.get("category") in categories or not posts else posts[0]["category"],
+        "category": extra.get("category") if extra.get("category") in categories or not categories else categories[0],
         "excerpt": description,
         "meta": f"{today:%B %Y} | {minutes} min read",
         "keywords": extra.get("keywords") or [k for k in [extra.get("primary_keyword")] if k],
@@ -138,7 +138,7 @@ def publish_to_database(db, item: ContentItem) -> dict:
         raise Problem("This post is already published")
     posts = [p.public(full=False) for p in db.scalars(
         select(BlogPost).where(BlogPost.business == item.business).order_by(BlogPost.date.desc(), BlogPost.id.desc()))]
-    post = build_post(item, posts, biz["blog"]["author"])
+    post = build_post(item, posts, biz["blog"])
     row = BlogPost(business=item.business, updated=date.today().isoformat(), **{col: post.get(key) for key, col in POST_FIELDS.items()})
     db.add(row)
     if website.online():
@@ -189,7 +189,7 @@ def publish(item: ContentItem) -> dict:
         changes = {blog["posts"]: source}
     else:
         data = json.loads(raw)
-        post = build_post(item, data["posts"], blog["author"])
+        post = build_post(item, data["posts"], blog)
         data["posts"].insert(0, post)
         changes = {blog["posts"]: json.dumps(data, indent=2, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")}
     if blog.get("topics") in files:
