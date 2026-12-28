@@ -50,6 +50,10 @@ class WebsiteError(Exception):
     """Safe to show on the dashboard; never contains a key."""
 
 
+class TooOld(WebsiteError):
+    """Nothing there: a wrong id, or the host runs a version without this endpoint."""
+
+
 def online() -> bool:
     return bool(Settings().website_api_url)
 
@@ -66,7 +70,7 @@ def call(method: str, path: str, url: str | None = None, **kw):
     if resp.status_code == 400 and isinstance(why := resp.json().get("detail"), str):
         raise WebsiteError(why)
     if resp.status_code >= 400:
-        raise WebsiteError(f"The website API answered with error {resp.status_code}. Nothing was changed")
+        raise (TooOld if resp.status_code in (404, 405) else WebsiteError)(f"The website API answered with error {resp.status_code}. Nothing was changed")
     return resp.json()
 
 

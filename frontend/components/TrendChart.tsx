@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Point } from "@/lib/api";
 
-type Series = { id: string; name: string; color: string; points: Point[] };
+type Series = { id: string; name: string; color: string; points: Point[]; dashed?: boolean };
 const W = 900, H = 240, L = 44, R = 12, T = 12, B = 28;
 
 function niceMax(v: number) {
@@ -41,7 +41,7 @@ export default function TrendChart({ series, label }: { series: Series[]; label:
           {ticks.map((i) => <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === days.length - 1 ? "end" : "middle"}>{short(days[i])}</text>)}
           {at !== null && <line x1={x(at)} x2={x(at)} y1={T} y2={H - B} stroke="var(--spark)" />}
           {shown.map((s) => (
-            <polyline key={s.id} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
+            <polyline key={s.id} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dashed ? "2 6" : undefined}
               points={s.points.map((p) => `${x(days.indexOf(p.date))},${y(p.value)}`).join(" ")} />
           ))}
           {at !== null && shown.map((s) => { const v = value(s, days[at]); return v === undefined ? null : <circle key={s.id} cx={x(at)} cy={y(v)} r="4.5" fill={s.color} stroke="var(--card)" strokeWidth="2" />; })}

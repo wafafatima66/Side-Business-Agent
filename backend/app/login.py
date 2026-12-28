@@ -91,7 +91,7 @@ class LoginRequired:
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Side-Business Agent</title><style>
+<title>Sign in · Side Business Backstage</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#f7f7fb;color:#1c1b22;font:16px/1.5 system-ui,sans-serif}
 form{width:100%;max-width:360px;background:#fff;border:1px solid #e6e5ee;border-radius:14px;padding:28px}
 .logo{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:#5b21d6;color:#fff;font-weight:700}
@@ -100,7 +100,7 @@ input,button{width:100%;font:inherit;padding:11px 13px;border-radius:9px;border:
 button{margin-top:14px;background:#5b21d6;border-color:#5b21d6;color:#fff;font-weight:600;cursor:pointer}
 input:focus-visible,button:focus-visible{outline:3px solid #c4b1f5;outline-offset:1px}
 .bad{margin:0 0 14px;padding:10px 12px;border-radius:9px;background:#fdecec;color:#9b1c1c;font-size:14px}</style></head>
-<body><form method="post" action="/login"><div class="logo" aria-hidden="true">S</div><h1>Side-Business Agent</h1>__NOTE__
+<body><form method="post" action="/login"><div class="logo" aria-hidden="true">S</div><h1>Side Business Backstage</h1>__NOTE__
 <input type="text" name="username" value="dashboard" autocomplete="username" hidden>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus>
 <button>Sign in</button></form></body></html>"""

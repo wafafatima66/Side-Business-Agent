@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, select, update
 
 from .config import settings
-from .db import Breakdown, BlogPost, Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal
+from . import tasks, website
+from .db import Breakdown, BlogPost, Connection, ContentItem, Metric, Run, SessionLocal
 from .graph import graph
 
 
@@ -47,23 +48,6 @@ def save_metrics(db, business: str, metrics: list[dict]) -> None:
         db.execute(delete(Metric).where(Metric.business == business, Metric.source == m["source"],
                                         Metric.name == m["name"], Metric.date == day))
         db.add(Metric(business=business, **{**m, "date": day}))
-
-
-def _save_checks(db, business: str, checks: list[dict]) -> None:
-    """Failed checks open a to-do (or reopen it), passed ones close it. Ignored ones stay ignored."""
-    week = datetime.now(ZoneInfo(settings.timezone)).strftime("%G-W%V")
-    for c in checks:
-        task = db.scalar(select(ReviewFinding).where(ReviewFinding.business == business, ReviewFinding.finding == c["finding"]))
-        if c["ok"]:
-            if task and task.status == "open":
-                task.status = "done"
-            continue
-        if not task:
-            task = ReviewFinding(business=business, finding=c["finding"], status="open")
-            db.add(task)
-        elif task.status == "done":
-            task.status = "open"
-        task.week, task.severity, task.suggestion, task.source = week, c["severity"], c["suggestion"], c["source"]
 
 
 def _save_connections(db, business: str, states: list[dict]) -> None:
@@ -120,12 +104,17 @@ def execute_run(run_id: int) -> None:
                     continue  # already logged
                 db.add(ContentItem(run_id=run.id, business=run.business, **item))
             save_metrics(db, run.business, result.get("metrics", []))
-            _save_checks(db, run.business, result.get("checks", []))
+            tasks.save_checks(db, run.business, result.get("checks", []))
             _save_connections(db, run.business, result.get("connections", []))
             run.summary = result.get("summary")
             run.status = "succeeded"
             run.finished_at = datetime.utcnow()
             db.commit()
+            try:
+                tasks.send_checks(run.business, result.get("checks", []))
+            except website.WebsiteError as exc:  # the online list keeps what it had
+                run.summary = f"{run.summary}. Couldn't update the online to-do list: {exc}"
+                db.commit()
         except Exception as exc:  # keep the error on the run so the dashboard shows it
             db.rollback()
             run.status = "failed"

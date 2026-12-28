@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 import { Analytics, Breakdown } from "@/lib/api";
 
 const SOURCES: Record<string, string> = {
@@ -20,22 +19,19 @@ function Change({ row }: { row: Breakdown }) {
 }
 
 /** The pages, countries and sources behind the visitor number, from Google Analytics. */
-export default function Lists({ data }: { data: Analytics[string] }) {
-  const [days, setDays] = useState<7 | 30>(7);
-  if (!LISTS.some((l) => data.breakdowns?.[`${l.name}_7d`] || data.breakdowns?.[`${l.name}_30d`])) return null;
+export default function Lists({ data, days }: { data: Analytics[string]; days: number }) {
+  if (!LISTS.some((l) => data.breakdowns?.[`${l.name}_${days}d`])) return null;
   return (
-    <div className="lists">
-      <div className="row between pad">
-        <h3>Your visitors</h3>
-        <div className="row designs" role="group" aria-label="Period">{([7, 30] as const).map((d) => <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>Last {d} days</button>)}</div>
-      </div>
-      <div className="blocks">
+    <section>
+      <h2>Visitors breakdown</h2>
+      <p className="muted">The last {days} days. ▲ and ▼ compare with the {days} days before.</p>
+      <div className="breakdown">
         {LISTS.map((l) => {
           const rows = data.breakdowns[`${l.name}_${days}d`] ?? [];
           const most = Math.max(...rows.map((r) => r.value), 1);
           return (
-            <div key={l.name}>
-              <div className="row between"><h4>{l.title}</h4><small>{l.unit}</small></div>
+            <div className="panel" key={l.name}>
+              <div className="row between"><h3>{l.title}</h3><small>{l.unit}</small></div>
               {rows.length === 0 && <p className="muted">Nobody in this period.</p>}
               <ul className="bars">
                 {rows.map((r) => {
@@ -52,7 +48,6 @@ export default function Lists({ data }: { data: Analytics[string] }) {
           );
         })}
       </div>
-      <p className="muted pad">▲ and ▼ compare with the {days} days before.</p>
-    </div>
+    </section>
   );
 }

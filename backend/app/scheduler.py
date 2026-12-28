@@ -12,6 +12,7 @@ from sqlalchemy import select
 from .businesses import BUSINESSES
 from .config import settings
 from .db import ReviewFinding, Run, SessionLocal, only_one
+from .tasks import log
 from .runner import fail_interrupted_runs, run_agent
 
 DAILY, WEEKLY = timedelta(hours=20), timedelta(days=7)
@@ -44,9 +45,14 @@ def remind_videos(now: datetime | None = None) -> None:
                 task = ReviewFinding(business=business, source="video", finding="Make this week's video", severity="medium",
                                      suggestion="Press Create video: Claude makes it and adds it here as a draft.")
                 db.add(task)
+                action = "found"
             elif task.week == week or task.status == "ignored":
                 continue
+            else:
+                action = "reopened" if task.status == "done" else None
             task.week, task.status = week, "open"
+            if action:
+                log(db, task, action, "check")
         db.commit()
 
 

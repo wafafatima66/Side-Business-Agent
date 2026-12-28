@@ -95,7 +95,7 @@ ${where(b)}
 }
 
 function connectionPrompt(b: Business, t: Task) {
-  return `In my Side-Business Agent project (the dashboard), this connection for "${b.name}" stopped working.
+  return `In my Side Business Backstage project (the dashboard), this connection for "${b.name}" stopped working.
 
 Problem: ${t.finding}
 What it said: ${t.suggestion ?? ""}

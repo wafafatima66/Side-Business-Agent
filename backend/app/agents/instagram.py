@@ -14,7 +14,7 @@ from .base import fetch_site_text, load_skill, parse_json, with_retry
 # The skill was written for Claude chat (it can browse and run commands). In the backend it can't,
 # so this adapter tells the model what changes. The skill itself stays untouched.
 ADAPTER = """
-## Running inside the Side-Business Agent backend
+## Running inside the Side Business Backstage backend
 
 You are running inside an automated backend, not in Claude chat. You cannot browse, search, run commands,
 read files or ask questions. Follow the skill above with these changes:

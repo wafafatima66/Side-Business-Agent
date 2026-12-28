@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { usePoll } from "@/lib/usePoll";
-import { API, Businesses, CLAUDE_CHAT, ContentItem, Task, VIDEO_REQUEST, post } from "@/lib/api";
+import { API, Businesses, CLAUDE_CHAT, ContentItem, Task, VIDEO_REQUEST, asDate, post } from "@/lib/api";
 import { promptFor } from "@/lib/prompts";
 
 /** Each business keeps its colour everywhere. */
@@ -64,14 +64,38 @@ export function VideoButton() {
   );
 }
 
+const SAID = { found: "Found", fixed: "Fixed", reopened: "Came back", ignored: "Ignored" };
+const onDay = (utc: string) => asDate(utc).toLocaleDateString("en", { month: "short", day: "numeric" });
+
+/** When a to-do was found and what happened to it since, from the database. */
+function TaskHistory({ task }: { task: Task }) {
+  const steps = task.events.filter((e) => e.action !== "found");
+  const latest = steps[steps.length - 1];
+  const line = [`Found ${onDay(task.created_at)}`];
+  if (latest) line.push(`${latest.action === "reopened" && latest.by === "you" ? "Opened again" : SAID[latest.action]} ${onDay(latest.at)} by ${latest.by === "you" ? "you" : "the check"}`);
+  else if (task.status !== "open") line.push(`${task.status === "done" ? "Fixed" : "Ignored"}, date not recorded`);
+  if (steps.length < 2) return <div className="history">{line.join(" · ")}</div>;
+  return (
+    <details className="history">
+      <summary>{line.join(" · ")}</summary>
+      <ol>{steps.map((e, i) => <li key={i}>{e.action === "reopened" && e.by === "you" ? "Opened again" : SAID[e.action]} {onDay(e.at)} by {e.by === "you" ? "you" : "the check"}</li>)}</ol>
+    </details>
+  );
+}
+
 export function TaskRow({ task, businesses, onChange }: { task: Task; businesses: Businesses | null; onChange: () => void }) {
-  const set = async (status: Task["status"]) => { await post(`/tasks/${task.id}/status`, { status }); onChange(); };
+  const [error, setError] = useState("");
+  const set = async (status: Task["status"]) => {
+    try { await post(`/tasks/${task.id}/status?business=${task.business}`, { status }); setError(""); onChange(); } catch (e) { setError(e instanceof Error ? e.message : "That didn't work"); }
+  };
   return (
     <li className={`task ${task.status}`}>
       <input type="checkbox" checked={task.status === "done"} aria-label={`Mark done: ${task.finding}`} onChange={(e) => set(e.target.checked ? "done" : "open")} />
       <div className="task-body">
         <div className="task-title">{task.finding}</div>
         {task.suggestion && <div className="muted">{task.suggestion}</div>}
+        <TaskHistory task={task} />
+        {error && <p className="notice bad" role="alert">{error}</p>}
         {task.status === "open" && task.source === "video" && <div className="create"><VideoButton /></div>}
         {task.status === "open" && task.source !== "video" && businesses?.[task.business] && <Prompt text={promptFor(businesses[task.business], [task])} />}
       </div>

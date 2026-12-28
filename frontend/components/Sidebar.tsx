@@ -7,7 +7,6 @@ import { usePoll } from "@/lib/usePoll";
 
 const ICONS = {
   home: "M4 11l8-7 8 7v9H4zM10 20v-6h4v6",
-  connections: "M10 14l4-4M8 11l-2 2a3.5 3.5 0 005 5l2-2M16 13l2-2a3.5 3.5 0 00-5-5l-2 2",
   activity: "M3 12h4l3-8 4 16 3-8h4",
 };
 
@@ -17,7 +16,7 @@ const Icon = ({ name }: { name: keyof typeof ICONS }) => (
 
 export default function Sidebar() {
   const path = usePathname();
-  const { data: tasks } = usePoll<Task[]>("/tasks?status=open");
+  const { data: tasks } = usePoll<Task[]>("/tasks");
   const { data: biz } = usePoll<Businesses>("/businesses", 30000);
   const signOut = async () => { await post("/logout", {}).catch(() => {}); window.location.href = "/login"; };
   const item = (href: string, icon: keyof typeof ICONS, label: string) => (
@@ -27,12 +26,12 @@ export default function Sidebar() {
   );
   return (
     <aside className="sidebar">
-      <div className="brand"><span className="logo">S</span>Side-Business Agent</div>
+      <div className="brand"><span className="logo">S</span><span>Side Business Backstage{biz && <small>{Object.keys(biz).length} businesses</small>}</span></div>
       <nav>
         {item("/", "home", "Home")}
         <div className="side-label">Businesses</div>
         {Object.entries(biz ?? {}).map(([id, b]) => {
-          const count = tasks?.filter((t) => t.business === id).length ?? 0;
+          const count = tasks?.filter((t) => t.business === id && t.status === "open").length ?? 0;
           const here = path === `/${id}`;
           return (
             <Link key={id} href={`/${id}`} className={here ? "active" : ""} aria-current={here ? "page" : undefined}>
@@ -41,8 +40,7 @@ export default function Sidebar() {
             </Link>
           );
         })}
-        <div className="side-label">Settings</div>
-        {item("/connections", "connections", "Connections")}
+        <div className="side-label">More</div>
         {item("/activity", "activity", "Activity")}
         {ONLINE && <button className="sign-out" onClick={signOut}>Sign out</button>}
       </nav>

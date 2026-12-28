@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlparse
@@ -101,9 +102,9 @@ def google_analytics(biz: dict) -> list[dict]:
     headers = _google_headers()
     prop, stream = _ga4_stream(headers, biz["ga4"])
 
-    def report(dimensions):
+    def report(dimensions, days=DAYS):
         return _call("POST", f"https://analyticsdata.googleapis.com/v1beta/{prop}:runReport", headers=headers, json={
-            "dateRanges": [{"startDate": f"{DAYS}daysAgo", "endDate": "yesterday"}],
+            "dateRanges": [{"startDate": f"{days}daysAgo", "endDate": "yesterday"}],
             "dimensions": dimensions,
             # Several websites can share one property, so count only this site's stream
             "dimensionFilter": {"filter": {"fieldName": "streamId", "stringFilter": {"value": stream}}},
@@ -111,13 +112,35 @@ def google_analytics(biz: dict) -> list[dict]:
             "limit": 1000,
         }).json().get("rows", [])
 
-    total = report([])
+    with ThreadPoolExecutor(6) as pool:  # Google takes seconds per question, so ask them together
+        total, daily = pool.submit(report, []), pool.submit(report, [{"name": "date"}], 2 * DAYS)  # twice as long, to compare
+        # Visitors can't be added up from days: someone who comes twice is one visitor
+        now = {days: pool.submit(report, [], days) for days in (7, 30)}
+        before = {days: pool.submit(_ga4_before, headers, prop, stream, days) for days in (7, 30)}
+        lists = [pool.submit(_ga4_list, headers, prop, stream, name, days) for name in GA4_LISTS for days in (7, 30)]
+    total = total.result()
     values = [v["value"] for v in total[0]["metricValues"]] if total else [0, 0]
     out = [_metric("ga4", "visitors_30d", values[0]), _metric("ga4", "views_30d", values[1])]
-    for row in report([{"name": "date"}]):
+    for row in daily.result():
         d = row["dimensionValues"][0]["value"]
-        out.append(_metric("ga4", "visitors_daily", row["metricValues"][0]["value"], f"{d[:4]}-{d[4:6]}-{d[6:]}"))
-    return out + [_ga4_list(headers, prop, stream, name, days) for name in GA4_LISTS for days in (7, 30)]
+        for i, name in enumerate(("visitors_daily", "views_daily")):
+            out.append(_metric("ga4", name, row["metricValues"][i]["value"], f"{d[:4]}-{d[4:6]}-{d[6:]}"))
+    for days in (7, 30):
+        rows = now[days].result()
+        counts = [int(v["value"]) for v in rows[0]["metricValues"]] if rows else [0, 0]
+        out.append({"source": "ga4", "name": f"totals_{days}d", "rows": [
+            {"label": label, "value": counts[i], "before": before[days].result()[i]} for i, label in enumerate(("visitors", "views"))]})
+    return out + [f.result() for f in lists]
+
+
+def _ga4_before(headers: dict, prop: str, stream: str, days: int) -> list[int]:
+    """Visitors and views in the same number of days before."""
+    rows = _call("POST", f"https://analyticsdata.googleapis.com/v1beta/{prop}:runReport", headers=headers, json={
+        "dateRanges": [{"startDate": f"{2 * days}daysAgo", "endDate": f"{days + 1}daysAgo"}],
+        "dimensionFilter": {"filter": {"fieldName": "streamId", "stringFilter": {"value": stream}}},
+        "metrics": [{"name": "activeUsers"}, {"name": "screenPageViews"}],
+    }).json().get("rows", [])
+    return [int(v["value"]) for v in rows[0]["metricValues"]] if rows else [0, 0]
 
 
 GA4_LISTS = {"pages": ("pageTitle", "screenPageViews"), "countries": ("country", "activeUsers"), "sources": ("sessionPrimaryChannelGroup", "sessions")}
@@ -154,6 +177,9 @@ def app_analytics(biz: dict) -> list[dict]:
     return [_metric("firebase", "app_first_opens_28d", first), _metric("firebase", "app_active_users_28d", active)]
 
 
+SEARCH_LATE = 3  # days until Google's search numbers are complete. The dashboard counts back from here too
+
+
 def search_console(biz: dict) -> list[dict]:
     # Your own Google sign-in when there is one; otherwise the key file
     try:
@@ -175,19 +201,28 @@ def search_console(biz: dict) -> list[dict]:
         raise NotSetUp(f"Add {host} to Search Console with the Google account you signed in with" if signed_in
                        else "Press Sign in with Google on the Connections page")
 
-    def query(dimensions):
+    def query(dimensions, start=DAYS, end=0):
         today = date.today()
         return _call("POST", f"{base}/{quote(match, safe='')}/searchAnalytics/query", headers=headers, json={
-            "startDate": (today - timedelta(days=DAYS)).isoformat(), "endDate": today.isoformat(),
+            "startDate": (today - timedelta(days=start)).isoformat(), "endDate": (today - timedelta(days=end)).isoformat(),
             "dimensions": dimensions, "rowLimit": 1000,
         }).json().get("rows", [])
 
-    total = (query([]) or [{}])[0]
+    with ThreadPoolExecutor(6) as pool:
+        total, daily = pool.submit(query, []), pool.submit(query, ["date"], 2 * DAYS + SEARCH_LATE)
+        periods = {(days, back): pool.submit(query, [], SEARCH_LATE + back * days - 1, SEARCH_LATE + (back - 1) * days) for days in (7, 30) for back in (1, 2)}
+    total = (total.result() or [{}])[0]
     out = [_metric("search_console", "search_clicks_30d", total.get("clicks")),
            _metric("search_console", "search_impressions_30d", total.get("impressions"))]
     if total.get("position"):
         out.append(_metric("search_console", "search_position", round(total["position"], 1)))
-    out += [_metric("search_console", "search_clicks_daily", r.get("clicks"), r["keys"][0]) for r in query(["date"])]
+    for r in daily.result():
+        out.append(_metric("search_console", "search_clicks_daily", r.get("clicks"), r["keys"][0]))
+        out.append(_metric("search_console", "search_shown_daily", r.get("impressions"), r["keys"][0]))
+    for days in (7, 30):
+        now, before = ((periods[days, back].result() or [{}])[0] for back in (1, 2))
+        out.append({"source": "search_console", "name": f"search_{days}d", "rows": [
+            {"label": label, "value": int(now.get(key, 0)), "before": int(before.get(key, 0))} for label, key in (("clicks", "clicks"), ("shown", "impressions"))]})
     return out
 
 

@@ -1,4 +1,4 @@
-# Side-Business Agent
+# Side Business Backstage
 
 A multi-agent content and growth platform that runs four real side businesses: you press a button and it drafts the content; by itself it collects analytics every day and turns a weekly check of each business into a to-do list.
 

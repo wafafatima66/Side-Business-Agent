@@ -79,6 +79,16 @@ class ReviewFinding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class TaskEvent(Base):
+    """One step in the history of a to-do (tasks.py)."""
+    __tablename__ = "task_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(16))  # found | fixed | reopened | ignored
+    by: Mapped[str] = mapped_column(String(8))  # you | check
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class Connection(Base):
     """Whether a platform's private numbers can be read for a business."""
     __tablename__ = "connections"

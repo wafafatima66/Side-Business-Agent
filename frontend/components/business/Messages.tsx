@@ -14,7 +14,7 @@ export default function Messages({ id, business }: { id: string; business: Busin
   const fresh = data?.messages.filter((m) => m.status === "new").length ?? 0;
   return (
     <>
-      <div className="section-head" id="messages"><h2>Messages</h2><small>{fresh ? `${fresh} new` : `From the ${business.name} contact form`}</small></div>
+      <div className="section-head"><h2>Messages</h2><small>{fresh ? `${fresh} new` : `From the ${business.name} contact form`}</small></div>
       {failed && <p className="notice bad">Can&apos;t load the messages. Is the website API online?</p>}
       {error && <p className="notice bad" role="alert">{error}</p>}
       {data && !data.ready && <p className="notice">The contact form isn&apos;t connected yet. Add <code>{business.api_key?.toUpperCase()}</code> to <code>.env</code> and to the website.</p>}

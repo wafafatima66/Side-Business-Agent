@@ -1,6 +1,8 @@
 "use client";
 import { FormEvent, useState } from "react";
-import { Product, ShopData, post, remove } from "@/lib/api";
+import KeyMetrics, { KeyMetric, Periods, daysAgo } from "@/components/business/KeyMetrics";
+import { COLORS } from "@/components/ui";
+import { Product, Sale, ShopData, post, remove } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -8,24 +10,30 @@ const sum = <T,>(rows: T[], read: (row: T) => number) => rows.reduce((n, r) => n
 const today = () => new Date().toLocaleDateString("en-CA"); // 2026-12-28, in your own time zone
 
 const costEach = (p: Product) => p.total_cost / p.quantity;
-/** Money already earned, plus the full price for what is left, minus what it cost. */
-const fullProfit = (p: Product) => p.earned + (p.quantity - p.sold) * p.sale_price - p.total_cost;
+const earnedIn = (data: ShopData) => sum(data.sales, (s) => s.amount);
 
-function Totals({ data }: { data: ShopData }) {
-  const { products, sales } = data;
-  const other = sum(sales.filter((s) => s.product_id === null), (s) => s.amount);
-  const numbers = [
-    { label: "You spent", value: money(sum(products, (p) => p.total_cost)), note: "buying the products" },
-    { label: "You earned", value: money(sum(sales, (s) => s.amount)), note: `${sum(products, (p) => p.sold)} of ${sum(products, (p) => p.quantity)} pieces sold` },
-    { label: "Your profit if all is sold", value: money(sum(products, fullProfit) + other), note: "after paying for the products" },
-  ];
-  return <dl className="keys">{numbers.map((n) => <div key={n.label}><dt>{n.label}</dt><dd>{n.value}</dd><small>{n.note}</small></div>)}</dl>;
+/** Home: only what was earned. */
+export function ShopHome({ id }: { id: string }) {
+  const { data, failed } = usePoll<ShopData>(`/shop?business=${id}`, 30000);
+  const month = today().slice(0, 7);
+  return (
+    <dl className="keys">
+      <div><dt>Earned</dt><dd>{data ? money(earnedIn(data)) : "–"}</dd><small>{data ? "since the start" : failed ? "can't load" : "loading"}</small></div>
+      <div><dt>Earned this month</dt><dd>{data ? money(sum(data.sales.filter((s) => s.date.startsWith(month)), (s) => s.amount)) : "–"}</dd><small>{new Date().toLocaleDateString("en", { month: "long" })}</small></div>
+    </dl>
+  );
 }
 
-/** The totals alone, for the home page. */
-export function ShopNumbers({ id }: { id: string }) {
-  const { data, failed } = usePoll<ShopData>(`/shop?business=${id}`, 30000);
-  return data ? <Totals data={data} /> : <p className="muted">{failed ? "Can't load the earnings." : "Loading…"}</p>;
+/** Sales of a period next to the period before, up to today. */
+function salesMetrics(sales: Sale[], days: number): KeyMetric[] {
+  const totals = (from: number) => sales.filter((s) => s.date > daysAgo(from + days) && s.date <= daysAgo(from));
+  const [now, before] = [totals(0), totals(days)];
+  return ([["earned", "Earned", (s: Sale) => s.amount], ["pieces", "Pieces sold", (s: Sale) => (s.product_id === null ? 0 : s.quantity)], ["sales", "Sales", () => 1]] as [string, string, (s: Sale) => number][])
+    .map(([key, label, read]) => {
+      const perDay = new Map<string, number>();
+      for (const s of sales) perDay.set(s.date, (perDay.get(s.date) ?? 0) + read(s));
+      return { key, label, value: sum(now, read), before: sum(before, read), daily: [...perDay].map(([date, value]) => ({ date, value })), late: 0 };
+    });
 }
 
 function SaleForm({ products, start, save, close }: { products: Product[]; start?: number; save: (path: string, body: unknown) => Promise<string>; close: () => void }) {
@@ -93,6 +101,7 @@ export default function Shop({ id }: { id: string }) {
   const [form, setForm] = useState<{ open: "sale" | "add" | "edit"; id?: number } | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [days, setDays] = useState(30);
   const run = async (work: Promise<unknown>) => {
     try { await work; reload(); return ""; } catch (e) { return e instanceof Error ? e.message : "That didn't work"; }
   };
@@ -103,58 +112,82 @@ export default function Shop({ id }: { id: string }) {
   const sales = data?.sales ?? [];
   const editing = form?.open === "edit" ? products.find((p) => p.id === form.id) : undefined;
   const close = () => setForm(null);
+  const earned = data ? earnedIn(data) : 0;
+  const waiting = sum(products, (p) => (p.quantity - p.sold) * p.sale_price);
+  const spent = sum(products, (p) => p.total_cost);
 
   return (
     <>
-      <div className="section-head" id="earnings">
-        <h2>Products and earnings</h2>
-        <span className="row"><button onClick={() => setForm({ open: "add" })}>Add product</button><button className="primary" disabled={!data} onClick={() => setForm({ open: "sale" })}>Add earnings</button></span>
+      <div className="row between filters">
+        <Periods options={[7, 30, 90]} days={days} onChange={setDays} />
+        <span className="row"><button disabled={!data} onClick={() => setForm({ open: "add" })}>+ Add product</button><button className="primary" disabled={!data} onClick={() => setForm({ open: "sale" })}>+ Add earnings</button></span>
       </div>
       {failed && <p className="notice bad">Can&apos;t load the products. Is the website API online?</p>}
       {data && (
-        <section className="card flush first">
+        <>
           {form?.open === "sale" && <SaleForm key={form.id} products={products} start={form.id} save={save} close={close} />}
           {form?.open === "add" && <ProductForm save={save} drop={drop} close={close} />}
           {editing && <ProductForm key={editing.id} product={editing} save={save} drop={drop} close={close} />}
-          {products.length === 0 && sales.length === 0 ? <p className="muted pad">No products yet. Press Add product.</p> : <div className="pad"><Totals data={data} /></div>}
-          {products.length > 0 && (
-            <div className="products">
-              {products.map((p) => (
-                <div className="product" key={p.id}>
-                  <div className="row between"><b>{p.name}</b><button className="link" aria-label={`Edit ${p.name}`} onClick={() => setForm({ open: "edit", id: p.id })}>Edit</button></div>
-                  <div className="bar" aria-hidden><i style={{ width: `${(p.sold / p.quantity) * 100}%` }} /></div>
-                  <small>{p.sold === p.quantity ? `All ${p.quantity} sold` : `${p.sold} sold, ${p.quantity - p.sold} left`}</small>
-                  <dl>
-                    <div><dt>One piece cost you</dt><dd>{money(costEach(p))}</dd></div>
-                    <div><dt>You sell it for</dt><dd>{money(p.sale_price)}</dd></div>
-                    <div><dt>Earned so far</dt><dd>{money(p.earned)}</dd></div>
-                  </dl>
-                  {p.sold < p.quantity && <button onClick={() => setForm({ open: "sale", id: p.id })}>Add a sale</button>}
-                </div>
-              ))}
+          <div className="report">
+          <div className="report-main">
+          <KeyMetrics metrics={salesMetrics(sales, days)} days={days} color={COLORS[id]} none="No sales in this period" />
+          {error && <p className="notice bad" role="alert">{error}</p>}
+          <section><h2>Products</h2>
+          {products.length === 0 ? <p className="empty">No products yet<small>Press Add product to start.</small></p> : (
+            <div className="scroll">
+              <table className="plain">
+                <thead><tr><th>Product</th><th>Sold</th><th className="num">Cost each</th><th className="num">Price</th><th className="num">Earned</th><th><span className="sr">Actions</span></th></tr></thead>
+                <tbody>
+                  {products.map((p) => (
+                    <tr key={p.id}>
+                      <td><b>{p.name}</b></td>
+                      <td className="sold">{p.sold === p.quantity ? <span className="pill succeeded">Sold out</span> : `${p.sold} of ${p.quantity}`}<div className="bar" aria-hidden><i style={{ width: `${(p.sold / p.quantity) * 100}%` }} /></div></td>
+                      <td className="num">{money(costEach(p))}</td>
+                      <td className="num">{money(p.sale_price)}</td>
+                      <td className="num"><b>{money(p.earned)}</b></td>
+                      <td className="nowrap num">{p.sold < p.quantity && <button className="view" aria-label={`Add a sale of ${p.name}`} onClick={() => setForm({ open: "sale", id: p.id })}>Add sale</button>}<button className="view" aria-label={`Edit ${p.name}`} onClick={() => setForm({ open: "edit", id: p.id })}>Edit</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-          {sales.length > 0 && (
-            <details className="more" open>
-              <summary>Sales so far ({sales.length})</summary>
-              {error && <p className="notice bad" role="alert">{error}</p>}
-              <ul className="tasks">
-                {sales.map((s) => (
-                  <li className="task" key={s.id}>
-                    <div className="task-body">
-                      <div className="task-title">{s.product_id === null ? "Other income" : `${s.quantity} × ${products.find((p) => p.id === s.product_id)?.name ?? "Product"}`}</div>
-                      <div className="muted">{s.date}{s.note && ` · ${s.note}`}</div>
-                    </div>
-                    <b className="num">{money(s.amount)}</b>
-                    {asking === s.id
-                      ? <span className="row"><button onClick={async () => { setError(await drop(`sales/${s.id}`)); setAsking(null); }}>Yes, delete</button><button onClick={() => setAsking(null)}>Cancel</button></span>
-                      : <button className="link" onClick={() => setAsking(s.id)}>Delete</button>}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
+          )}</section>
+          <section><h2>Sales</h2>
+          {sales.length === 0 ? <p className="empty">No sales yet<small>Sales will appear here once you add them.</small></p> : (
+            <div className="scroll">
+              <table className="plain">
+                <thead><tr><th>Date</th><th>What was sold</th><th>Note</th><th className="num">Amount</th><th><span className="sr">Actions</span></th></tr></thead>
+                <tbody>
+                  {sales.map((s) => (
+                    <tr key={s.id}>
+                      <td className="nowrap">{new Date(`${s.date}T00:00`).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}</td>
+                      <td>{s.product_id === null ? "Other income" : `${s.quantity} × ${products.find((p) => p.id === s.product_id)?.name ?? "Product"}`}</td>
+                      <td className="muted">{s.note || "–"}</td>
+                      <td className="num"><b>{money(s.amount)}</b></td>
+                      <td className="nowrap num">{asking === s.id
+                        ? <><button className="view" onClick={async () => { setError(await drop(`sales/${s.id}`)); setAsking(null); }}>Yes, delete</button><button className="view" onClick={() => setAsking(null)}>Cancel</button></>
+                        : <button className="view" onClick={() => setAsking(s.id)}>Delete</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}</section>
+          </div>
+          <aside className="report-side">
+            <h3>Since the start</h3>
+            <div className="split" aria-hidden><i className="in" style={{ flexGrow: earned }} /><i style={{ flexGrow: waiting || (earned ? 0 : 1) }} /></div>
+            <dl className="lines">
+              <div><dt><i className="swatch in" aria-hidden />Earned</dt><dd>{money(earned)}</dd></div>
+              <div><dt><i className="swatch" aria-hidden />Still in stock</dt><dd>{money(waiting)}</dd></div>
+              <div><dt>Pieces left</dt><dd>{sum(products, (p) => p.quantity - p.sold)} of {sum(products, (p) => p.quantity)}</dd></div>
+              <div><dt>Spent on products</dt><dd>{money(spent)}</dd></div>
+              <div><dt>Profit if all is sold</dt><dd>{money(earned + waiting - spent)}</dd></div>
+            </dl>
+            <p className="muted">&quot;Still in stock&quot; is what the pieces you have left bring in at your prices.</p>
+          </aside>
+          </div>
+        </>
       )}
     </>
   );

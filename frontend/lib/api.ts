@@ -18,7 +18,8 @@ export type ContentItem = {
 
 export type Task = {
   id: number; business: string; week: string; severity: "high" | "medium" | "low"; finding: string;
-  suggestion: string | null; status: "open" | "done" | "ignored"; source: string;
+  suggestion: string | null; status: "open" | "done" | "ignored"; source: string; created_at: string;
+  events: { action: "found" | "fixed" | "reopened" | "ignored"; by: "you" | "check"; at: string }[];
 };
 
 export type ContactMessage = {
@@ -34,7 +35,7 @@ export type Point = { date: string; value: number };
 export type Connection = { platform: string; label: string; status: "connected" | "setup" | "error"; detail: string };
 export type Breakdown = { label: string; value: number; before: number };
 export type Analytics = Record<string, { metrics: Record<string, Point[]>; breakdowns: Record<string, Breakdown[]>; connections: Connection[]; last_update: string | null; last_weekly_check: string | null }>;
-export type Costs = { month_total_usd: number; budget_usd: number; month_tokens: number; all_tokens: number; breakdown: { business: string; tokens: number }[] };
+export type Costs = { month_total_usd: number; all_total_usd: number; provider: string; model: string; models_used: { model: string; runs: number }[]; budget_usd: number; month_tokens: number; all_tokens: number; breakdown: { business: string; tokens: number }[] };
 
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, { cache: "no-store", ...init });
@@ -73,6 +74,15 @@ export const CREATE: Record<string, { label: string; ready: boolean }> = {
 export const AGENT_LABEL: Record<string, string> = {
   blog: "Blog post", instagram: "Instagram post", video: "Video", analytics: "Daily analytics", weekly_check: "Weekly check",
 };
+
+/** "nvidia/nemotron-3.5-super-vl:free" -> "Nemotron 3.5 Super VL (free)" */
+export function modelName(id: string): string {
+  const [name, tag] = id.split("/").pop()!.split(":");
+  const words = name.split("-").map((w) => (w.length <= 3 && !/^(pro|max)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)));
+  return words.join(" ") + (tag === "free" ? " (free)" : "");
+}
+/** Small amounts keep their cents of a cent, so a cost never looks like zero when it isn't. */
+export const usd = (v: number) => `$${v.toFixed(v > 0 && v < 0.01 ? 4 : 2)}`;
 
 /** The API stores UTC without a time zone. */
 export const asDate = (utc: string) => new Date(utc.endsWith("Z") ? utc : utc + "Z");

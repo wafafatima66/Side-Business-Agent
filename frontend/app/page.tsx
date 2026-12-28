@@ -1,41 +1,48 @@
 "use client";
 import Link from "next/link";
-import { KeyNumbers } from "@/components/business/Numbers";
-import { ShopNumbers } from "@/components/business/Shop";
+import { AppHome, SiteHome } from "@/components/business/Numbers";
+import { ShopHome } from "@/components/business/Shop";
 import { BizName } from "@/components/ui";
-import { Analytics, Businesses, Costs, ONLINE } from "@/lib/api";
+import { Analytics, Businesses, Costs, ONLINE, modelName, usd } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
-/** One card per business: its main numbers. Then how much AI was used. Everything else is on the business's own page. */
+/** The few numbers that matter for each business, and what the AI cost. Everything else is on the business's own page. */
 export default function Home() {
   const { data: biz, failed } = usePoll<Businesses>("/businesses", 30000);
   const { data: analytics } = usePoll<Analytics>("/analytics");
   const { data: costs } = usePoll<Costs>("/costs", 15000);
-  const tokens = (id: string) => (costs?.breakdown ?? []).filter((r) => r.business === id).reduce((n, r) => n + r.tokens, 0);
-  const users = Object.keys(biz ?? {}).filter((id) => tokens(id) > 0);
+  const now = new Date();
+  const answered = costs?.models_used[0]?.model;
   return (
     <>
-      <header className="head"><h1>Your businesses</h1>{costs && <a className="chip" href="#ai-use">{costs.month_tokens.toLocaleString()} AI tokens this month</a>}</header>
+      <h1 className="today">{now.toLocaleDateString("en", { weekday: "long" })}, <span>{now.toLocaleDateString("en", { month: "long", day: "numeric" })}</span></h1>
       {failed && <p className="notice bad">Can&apos;t reach the backend.{!ONLINE && " Is it running on port 8000?"}</p>}
-      <section className="homes">
-        {Object.entries(biz ?? {}).map(([id, b]) => (
-          <div className="card home" key={id}>
-            <div className="row between"><h2><BizName id={id} businesses={biz} /></h2><Link className="btn" href={`/${id}`}>Open</Link></div>
-            {b.shop ? <ShopNumbers id={id} /> : analytics?.[id] ? <KeyNumbers data={analytics[id]} /> : <p className="muted">Loading…</p>}
-          </div>
-        ))}
-      </section>
-      {costs && (
-        <section className="card ai-use" id="ai-use">
-          <div className="row between"><h2>AI use</h2><Link href="/activity">See each run</Link></div>
-          <dl className="keys">
-            <div><dt>Tokens</dt><dd>{costs.month_tokens.toLocaleString()}</dd><small>this month</small></div>
-            <div><dt>Tokens</dt><dd>{costs.all_tokens.toLocaleString()}</dd><small>since the start</small></div>
-            <div><dt>Cost</dt><dd>${costs.month_total_usd.toFixed(2)}</dd><small>this month</small></div>
-          </dl>
-          {users.length > 0 && <p className="muted row">{users.map((id) => <span key={id}><BizName id={id} businesses={biz} /> {tokens(id).toLocaleString()}</span>)}</p>}
+      <h2 className="ruled">Your overview</h2>
+      <div className="overview">
+        <section className="well tiles">
+          {Object.entries(biz ?? {}).map(([id, b]) => (
+            <div className="well-card" key={id}>
+              <div className="row between"><h3><BizName id={id} businesses={biz} /></h3><Link className="view" href={`/${id}`} aria-label={`View ${b.name}`}>View</Link></div>
+              {b.shop ? <ShopHome id={id} /> : b.play_package ? <AppHome data={analytics?.[id]} /> : <SiteHome id={id} data={analytics?.[id]} />}
+            </div>
+          ))}
         </section>
-      )}
+        {costs && (
+          <section className="well side">
+            <h3>AI cost</h3>
+            <p className="big">{usd(costs.month_total_usd)}</p>
+            <p className="muted">this month · {usd(costs.all_total_usd)} since the start</p>
+            <h3>AI we use</h3>
+            <dl className="lines">
+              {answered && <div><dt>Wrote the latest answer</dt><dd>{modelName(answered)}</dd></div>}
+              <div><dt>First choice</dt><dd>{modelName(costs.model)}</dd></div>
+              <div><dt>Service</dt><dd>{costs.provider === "openrouter" ? "OpenRouter" : costs.provider}</dd></div>
+            </dl>
+            {answered && answered !== costs.model && <p className="muted">When the first choice is busy, a backup model answers.</p>}
+            <Link className="view" href="/activity">See each run</Link>
+          </section>
+        )}
+      </div>
     </>
   );
 }

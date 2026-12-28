@@ -5,20 +5,21 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from . import google_signin, login, public_api, scheduler, shop, website
+from . import google_signin, login, public_api, scheduler, shop, tasks, website
 from .agents import AGENTS
 from .agents.instagram import make_image
 from .businesses import BUSINESSES
 from .config import settings
-from .db import Breakdown, Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal, init_db
+from .db import Breakdown, Connection, ContentItem, Metric, Run, SessionLocal, init_db
 from .connectors import Problem
+from .llm import model_for
 from .publisher import publish, publish_to_database, unpublish_from_database
 from .runner import create_run, execute_run, fail_interrupted_runs
 from .templates import STYLES
@@ -36,7 +37,7 @@ async def lifespan(app: FastAPI):
         sched.shutdown(wait=False)
 
 
-app = FastAPI(title="Side-Business Agent", lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.hosted else {}))
+app = FastAPI(title="Side Business Backstage", lifespan=lifespan, **({"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.hosted else {}))
 if settings.hosted:
     app.add_middleware(login.LoginRequired)
     app.include_router(login.router)
@@ -49,6 +50,7 @@ else:
     )
 app.add_middleware(public_api.ContactCORS)
 app.include_router(public_api.router)
+app.include_router(tasks.router)
 app.include_router(shop.router)  # so the websites can be developed against this backend too
 app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
 
@@ -82,13 +84,13 @@ def businesses():
 
 
 @app.post("/runs", status_code=202)
-def start_run(req: RunRequest, tasks: BackgroundTasks):
+def start_run(req: RunRequest, later: BackgroundTasks):
     if req.business not in BUSINESSES or req.agent not in AGENTS:
         raise HTTPException(400, "Unknown business or agent")
     if settings.hosted and req.agent == "instagram":
         raise HTTPException(400, "Instagram images can't be made online yet. Use the dashboard on your computer for these")
     run_id = create_run(req.business, req.agent)
-    tasks.add_task(execute_run, run_id)
+    later.add_task(execute_run, run_id)
     return {"id": run_id}
 
 
@@ -263,27 +265,33 @@ def delete_sale(sale_id: int, business: str):
     return _shared(business, "DELETE", f"shop/sales/{sale_id}", lambda: shop.delete_sale(business, sale_id))
 
 
+def _tasks(method: str, path: str, local, **kw):
+    try:
+        return website.call(method, path, **kw) if tasks.shared() else local()
+    except website.TooOld:
+        raise HTTPException(404, "Not found")
+    except website.WebsiteError as exc:
+        raise HTTPException(502, str(exc))
+
+
 @app.get("/tasks")
-def list_tasks(status: str | None = None):
-    """To-dos found by the weekly check."""
-    with SessionLocal() as db:
-        q = select(ReviewFinding).order_by(ReviewFinding.created_at.desc())
-        if status:
-            q = q.where(ReviewFinding.status == status)
-        return [t.to_dict() for t in db.scalars(q)]
+def list_tasks():
+    """Every to-do with its history."""
+    return _tasks("GET", "all/tasks", lambda: tasks.list_tasks("all"))
 
 
 @app.post("/tasks/{task_id}/status")
-def set_task_status(task_id: int, body: StatusUpdate):
-    if body.status not in {"open", "done", "ignored"}:
-        raise HTTPException(400, "Bad status")
-    with SessionLocal() as db:
-        task = db.get(ReviewFinding, task_id)
-        if not task:
-            raise HTTPException(404, "Not found")
-        task.status = body.status
-        db.commit()
-        return task.to_dict()
+def set_task_status(task_id: int, business: str, body: tasks.TaskStatus):
+    if business not in BUSINESSES:
+        raise HTTPException(404, "Not found")
+    return _tasks("POST", f"{business}/tasks/{task_id}/status", lambda: tasks.set_status(business, task_id, body), json=body.model_dump())
+
+
+@app.get("/blog-posts")
+def blog_posts(business: str):
+    """How many posts are on the website now, and the date of the newest."""
+    found = _shared(business, "GET", "posts", lambda: public_api.list_posts(business, Response(), 1, 0, None), params={"limit": 1})
+    return {"total": found["total"], "newest": found["posts"][0]["date"] if found["posts"] else None}
 
 
 @app.get("/analytics")
@@ -326,7 +334,7 @@ def google_connect():
 
 
 @app.get("/google/callback")
-def google_callback(tasks: BackgroundTasks, state: str = "", code: str = "", error: str = ""):
+def google_callback(later: BackgroundTasks, state: str = "", code: str = "", error: str = ""):
     if error or not code:
         why = "You cancelled on Google's page" if error == "access_denied" else f"Google didn't sign you in ({error or 'no code'})"
         return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'error', 'why': why})}")
@@ -336,7 +344,7 @@ def google_callback(tasks: BackgroundTasks, state: str = "", code: str = "", err
         return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'error', 'why': str(exc)})}")
     for key, biz in BUSINESSES.items():  # fetch the numbers straight away
         if biz.get("site"):
-            tasks.add_task(execute_run, create_run(key, "analytics"))
+            later.add_task(execute_run, create_run(key, "analytics"))
     return RedirectResponse(f"{DASHBOARD}?{urlencode({'google': 'connected', 'email': email})}")
 
 
@@ -352,7 +360,9 @@ def costs():
     month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     used = func.coalesce(func.sum(Run.input_tokens + Run.output_tokens), 0)
     with SessionLocal() as db:
-        all_tokens = db.scalar(select(used))
+        all_tokens, all_cost = db.execute(select(used, func.coalesce(func.sum(Run.cost_usd), 0))).one()
+        models = db.execute(select(Run.model, func.count(Run.id)).where(Run.model.is_not(None))
+                            .group_by(Run.model).order_by(func.max(Run.started_at).desc())).all()
         rows = db.execute(
             select(Run.business, Run.agent, func.count(Run.id), func.sum(Run.cost_usd), used)
             .where(Run.started_at >= month_start)
@@ -366,6 +376,10 @@ def costs():
         "month_total_usd": total,
         "month_tokens": sum(r["tokens"] for r in breakdown),
         "all_tokens": all_tokens,
+        "all_total_usd": round(all_cost, 4),
+        "provider": settings.llm_provider,
+        "model": model_for("smart"),
+        "models_used": [{"model": m, "runs": n} for m, n in models],  # the newest first
         "budget_usd": settings.monthly_budget_usd,
         "budget_left_usd": round(max(settings.monthly_budget_usd - total, 0), 4),
         "breakdown": breakdown,

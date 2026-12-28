@@ -18,7 +18,7 @@ export default function Content({ id, businesses }: { id: string; businesses: Bu
 
   return (
     <>
-      <div className="section-head" id="content">
+      <div className="section-head">
         <h2>Content</h2>
         <div className="create"><CreateButtons id={id} businesses={businesses} onClose={reload} /></div>
       </div>

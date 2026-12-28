@@ -6,7 +6,7 @@ You can paste this whole file into Claude Code in the Patchlet project (`D:\Scra
 |---|---|
 | Send the contact form | `POST https://sidebusiness-ai-agent.fatimaamir.com/api/v1/patchlet/contact` |
 
-**No key is needed, and no settings.** Patchlet is built as plain files, which can't hide a key. The server accepts this form only from `https://patchlet-app.vercel.app`, the Android app and `http://localhost:3000`, and at most 3 messages a minute from one visitor. If the site moves to another address, add it to `contact_from` in Side-Business Agent's `backend/app/businesses.py`.
+**No key is needed, and no settings.** Patchlet is built as plain files, which can't hide a key. The server accepts this form only from `https://patchlet-app.vercel.app`, the Android app and `http://localhost:3000`, and at most 3 messages a minute from one visitor. If the site moves to another address, add it to `contact_from` in Side Business Backstage's `backend/app/businesses.py`.
 
 This project uses a newer Next.js than most guides: read `AGENTS.md` first.
 

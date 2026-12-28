@@ -11,7 +11,7 @@ from .base import fetch_site_text, load_skill, parse_json, with_retry
 from .checks import sitemap_urls
 
 ADAPTER = """
-## Running inside the Side-Business Agent backend
+## Running inside the Side Business Backstage backend
 
 You are running inside an automated backend. You cannot browse, search, run commands, read files or use git.
 Follow the skill above with these changes:
