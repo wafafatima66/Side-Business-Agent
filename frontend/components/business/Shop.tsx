@@ -6,17 +6,31 @@ import { usePoll } from "@/lib/usePoll";
 const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const sum = <T,>(rows: T[], read: (row: T) => number) => rows.reduce((n, r) => n + read(r), 0);
 const today = () => new Date().toLocaleDateString("en-CA"); // 2026-12-28, in your own time zone
-const LOW_MARGIN = 10; // percent of the price
 
 const costEach = (p: Product) => p.total_cost / p.quantity;
-const profitEach = (p: Product) => p.sale_price - costEach(p);
-const margin = (p: Product) => (p.sale_price ? (profitEach(p) / p.sale_price) * 100 : 0);
 /** Money already earned, plus the full price for what is left, minus what it cost. */
 const fullProfit = (p: Product) => p.earned + (p.quantity - p.sold) * p.sale_price - p.total_cost;
 
-function SaleForm({ products, save, close }: { products: Product[]; save: (path: string, body: unknown) => Promise<string>; close: () => void }) {
+function Totals({ data }: { data: ShopData }) {
+  const { products, sales } = data;
+  const other = sum(sales.filter((s) => s.product_id === null), (s) => s.amount);
+  const numbers = [
+    { label: "You spent", value: money(sum(products, (p) => p.total_cost)), note: "buying the products" },
+    { label: "You earned", value: money(sum(sales, (s) => s.amount)), note: `${sum(products, (p) => p.sold)} of ${sum(products, (p) => p.quantity)} pieces sold` },
+    { label: "Your profit if all is sold", value: money(sum(products, fullProfit) + other), note: "after paying for the products" },
+  ];
+  return <dl className="keys">{numbers.map((n) => <div key={n.label}><dt>{n.label}</dt><dd>{n.value}</dd><small>{n.note}</small></div>)}</dl>;
+}
+
+/** The totals alone, for the home page. */
+export function ShopNumbers({ id }: { id: string }) {
+  const { data, failed } = usePoll<ShopData>(`/shop?business=${id}`, 30000);
+  return data ? <Totals data={data} /> : <p className="muted">{failed ? "Can't load the earnings." : "Loading…"}</p>;
+}
+
+function SaleForm({ products, start, save, close }: { products: Product[]; start?: number; save: (path: string, body: unknown) => Promise<string>; close: () => void }) {
   const open = products.filter((p) => p.quantity > p.sold);
-  const [product, setProduct] = useState(open[0] ? String(open[0].id) : "");
+  const [product, setProduct] = useState(String(start ?? open[0]?.id ?? ""));
   const [quantity, setQuantity] = useState("1");
   const [amount, setAmount] = useState(""); // empty means the normal price
   const [date, setDate] = useState(today());
@@ -76,7 +90,7 @@ function ProductForm({ product, save, close, drop }: { product?: Product; save: 
 /** What was bought, what it earned so far, and what is still to come. */
 export default function Shop({ id }: { id: string }) {
   const { data, reload, failed } = usePoll<ShopData>(`/shop?business=${id}`, 15000);
-  const [form, setForm] = useState<"" | "sale" | "product" | number>("");
+  const [form, setForm] = useState<{ open: "sale" | "add" | "edit"; id?: number } | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
   const [error, setError] = useState("");
   const run = async (work: Promise<unknown>) => {
@@ -85,64 +99,44 @@ export default function Shop({ id }: { id: string }) {
   const save = (path: string, body: unknown) => run(post(`/shop/${path}?business=${id}`, body));
   const drop = (path: string) => run(remove(`/shop/${path}?business=${id}`));
 
-  const products = [...(data?.products ?? [])].sort((a, b) => fullProfit(b) - fullProfit(a));
+  const products = [...(data?.products ?? [])].sort((a, b) => Number(a.sold === a.quantity) - Number(b.sold === b.quantity) || a.id - b.id); // sold out last
   const sales = data?.sales ?? [];
-  const spent = sum(products, (p) => p.total_cost), earned = sum(sales, (s) => s.amount);
-  const other = sum(sales.filter((s) => s.product_id === null), (s) => s.amount);
-  const possible = sum(products, fullProfit), gains = sum(products, (p) => Math.max(fullProfit(p), 0));
-  const share = (p: Product) => (gains ? (Math.max(fullProfit(p), 0) / gains) * 100 : 0);
-  const best = products[0], editing = products.find((p) => p.id === form);
-  const numbers = [
-    { label: "Spent", value: money(spent), note: "on all products" },
-    { label: "Earned", value: money(earned), note: `${sum(products, (p) => p.sold)} of ${sum(products, (p) => p.quantity)} pieces sold` },
-    earned < spent ? { label: "Still to earn back", value: money(spent - earned), note: "after that, it's all profit" } : { label: "Profit so far", value: money(earned - spent), note: "costs are earned back" },
-    { label: "Profit if all is sold", value: money(possible + other), note: "the rest at full price" },
-  ];
+  const editing = form?.open === "edit" ? products.find((p) => p.id === form.id) : undefined;
+  const close = () => setForm(null);
 
   return (
     <>
       <div className="section-head" id="earnings">
         <h2>Products and earnings</h2>
-        <span className="row"><button onClick={() => setForm("product")}>Add product</button><button className="primary" disabled={!data} onClick={() => setForm("sale")}>Add earnings</button></span>
+        <span className="row"><button onClick={() => setForm({ open: "add" })}>Add product</button><button className="primary" disabled={!data} onClick={() => setForm({ open: "sale" })}>Add earnings</button></span>
       </div>
       {failed && <p className="notice bad">Can&apos;t load the products. Is the website API online?</p>}
       {data && (
         <section className="card flush first">
-          {form === "sale" && <SaleForm products={products} save={save} close={() => setForm("")} />}
-          {form === "product" && <ProductForm save={save} drop={drop} close={() => setForm("")} />}
-          {editing && <ProductForm key={editing.id} product={editing} save={save} drop={drop} close={() => setForm("")} />}
-          {products.length === 0 && sales.length === 0 && <p className="muted pad">No products yet. Press Add product.</p>}
-          {(products.length > 0 || sales.length > 0) && (
-            <div className="pad">
-              <dl className="keys">{numbers.map((n) => <div key={n.label}><dt>{n.label}</dt><dd>{n.value}</dd><small>{n.note}</small></div>)}</dl>
-              {spent > 0 && <div className="goal"><div className={`goal-bar${earned >= spent ? " met" : ""}`} role="img" aria-label={`${Math.round((earned / spent) * 100)}% of the cost earned back`}><i style={{ width: `${Math.min((earned / spent) * 100, 100)}%` }} /></div><small>{Math.round((earned / spent) * 100)}% of your cost earned back</small></div>}
-            </div>
-          )}
+          {form?.open === "sale" && <SaleForm key={form.id} products={products} start={form.id} save={save} close={close} />}
+          {form?.open === "add" && <ProductForm save={save} drop={drop} close={close} />}
+          {editing && <ProductForm key={editing.id} product={editing} save={save} drop={drop} close={close} />}
+          {products.length === 0 && sales.length === 0 ? <p className="muted pad">No products yet. Press Add product.</p> : <div className="pad"><Totals data={data} /></div>}
           {products.length > 0 && (
-            <div className="scroll">
-              <table>
-                <thead><tr><th>Product</th><th className="num">Sold</th><th className="num">Cost each</th><th className="num">Price</th><th className="num">Profit each</th><th className="num">Earned</th><th className="num">Profit if all sold</th><th /></tr></thead>
-                <tbody>
-                  {products.map((p) => (
-                    <tr key={p.id}>
-                      <td><b>{p.name}</b>{margin(p) < LOW_MARGIN && <div><span className="pill high">{profitEach(p) < 0 ? "sells at a loss" : "low profit"}</span></div>}</td>
-                      <td className="num nowrap">{p.sold} of {p.quantity}</td>
-                      <td className="num">{money(costEach(p))}</td>
-                      <td className="num">{money(p.sale_price)}</td>
-                      <td className="num nowrap"><span className={profitEach(p) < 0 ? "loss" : ""}>{money(profitEach(p))}</span> <small>({Math.round(margin(p))}%)</small></td>
-                      <td className="num">{money(p.earned)}</td>
-                      <td className="num"><span className={fullProfit(p) < 0 ? "loss" : ""}>{money(fullProfit(p))}</span><div className="share" aria-hidden><i style={{ width: `${share(p)}%` }} /></div></td>
-                      <td><button className="link" aria-label={`Edit ${p.name}`} onClick={() => setForm(p.id)}>Edit</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="products">
+              {products.map((p) => (
+                <div className="product" key={p.id}>
+                  <div className="row between"><b>{p.name}</b><button className="link" aria-label={`Edit ${p.name}`} onClick={() => setForm({ open: "edit", id: p.id })}>Edit</button></div>
+                  <div className="bar" aria-hidden><i style={{ width: `${(p.sold / p.quantity) * 100}%` }} /></div>
+                  <small>{p.sold === p.quantity ? `All ${p.quantity} sold` : `${p.sold} sold, ${p.quantity - p.sold} left`}</small>
+                  <dl>
+                    <div><dt>One piece cost you</dt><dd>{money(costEach(p))}</dd></div>
+                    <div><dt>You sell it for</dt><dd>{money(p.sale_price)}</dd></div>
+                    <div><dt>Earned so far</dt><dd>{money(p.earned)}</dd></div>
+                  </dl>
+                  {p.sold < p.quantity && <button onClick={() => setForm({ open: "sale", id: p.id })}>Add a sale</button>}
+                </div>
+              ))}
             </div>
           )}
-          {products.length > 1 && fullProfit(best) > 0 && <p className="muted pad"><b>{best.name}</b> brings {Math.round(share(best))}% of the possible profit. The percent next to &quot;Profit each&quot; is the part of the price you keep.</p>}
           {sales.length > 0 && (
             <details className="more" open>
-              <summary>Earnings ({sales.length})</summary>
+              <summary>Sales so far ({sales.length})</summary>
               {error && <p className="notice bad" role="alert">{error}</p>}
               <ul className="tasks">
                 {sales.map((s) => (

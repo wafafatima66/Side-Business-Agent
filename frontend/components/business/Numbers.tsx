@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import Lists from "@/components/business/Lists";
 import TrendChart from "@/components/TrendChart";
 import { COLORS } from "@/components/ui";
 import { Analytics, Businesses, Point, Run, ago, post } from "@/lib/api";
@@ -23,7 +24,18 @@ const MORE: { title: string; rows: Row[] }[] = [
   { title: "Website", rows: [{ name: "views_30d", label: "Page views" }, { name: "response_ms", label: "Response time", format: (v) => `${(v / 1000).toFixed(1)} s` }, { name: "pages", label: "Pages in sitemap" }, { name: "blog_posts_30d", label: "Blog posts published" }] },
   { title: "Google Search", rows: [{ name: "search_impressions_30d", label: "Times shown" }, { name: "search_position", label: "Average position" }] },
   { title: "Instagram", rows: [{ name: "ig_views_30d", label: "Views" }, { name: "ig_posts_30d", label: "Posts" }] },
-  { title: "Google Play", rows: [{ name: "active_devices", label: "Active devices (now)" }, { name: "play_ratings", label: "Ratings" }] },
+];
+/** The app, for a business that has one. */
+const APP: Row[] = [
+  { name: "active_devices", label: "Phones with the app", note: "now" }, { name: "store_visitors_30d", label: "Store page visitors", note: "last 30 days" },
+  { name: "store_conversion", label: "Visitors who installed", note: "last 30 days", format: (v) => `${v}%` },
+  { name: "app_first_opens_28d", label: "First opens", note: "last 28 days, if statistics allowed" }, { name: "app_active_users_28d", label: "Active users", note: "last 28 days, if statistics allowed" },
+  { name: "play_ratings", label: "Ratings", note: "Google Play, now" },
+];
+/** Copied from Play Console by hand, shown until Google Play is connected. */
+const COPIED: Row[] = [
+  { name: "play_acquisitions", label: "Installs", note: "new devices, 28 days" }, { name: "play_first_opens", label: "First opens", note: "28 days" },
+  { name: "play_active_devices", label: "Active devices", note: "28 days" }, { name: "play_release_installs", label: "On the latest version", note: "installs" },
 ];
 const TRENDS = [
   { name: "visitors_daily", label: "Visitors per day" }, { name: "search_clicks_daily", label: "Google clicks per day" },
@@ -45,8 +57,8 @@ function everyDay(points: Point[]): Point[] {
   return out;
 }
 
-export function KeyNumbers({ data }: { data: Data }) {
-  const rows = known(data, MAIN);
+export function KeyNumbers({ data, rows: wanted = MAIN }: { data: Data; rows?: Row[] }) {
+  const rows = known(data, wanted);
   if (!rows.length) return <p className="muted">No numbers yet. <Link href="/connections">Connect an account</Link></p>;
   return <dl className="keys">{rows.map((r) => <div key={r.name}><dt>{r.label}</dt><dd>{show(data, r)}</dd><small>{r.note}</small></div>)}</dl>;
 }
@@ -64,7 +76,9 @@ export default function Numbers({ id, businesses }: { id: string; businesses: Bu
   const chosen = trends.find((t) => t.name === trend) ?? trends[0];
   const more = mine ? MORE.map((g) => ({ ...g, rows: known(mine, g.rows) })).filter((g) => g.rows.length) : [];
   const broken = mine?.connections.filter((c) => c.status === "error") ?? [];
-  const missing = mine?.connections.filter((c) => c.status === "setup") ?? [];
+  const missing = mine?.connections.filter((c) => c.status === "setup" && c.platform !== "instagram") ?? []; // Instagram is left out on purpose for now
+  const connected = mine?.metrics.installs_30d !== undefined;
+  const copied = mine && !connected ? mine.metrics.play_acquisitions?.slice(-1)[0]?.date : undefined;
 
   return (
     <>
@@ -84,6 +98,7 @@ export default function Numbers({ id, businesses }: { id: string; businesses: Bu
               <TrendChart label={chosen.label} series={[{ id, name: businesses[id].name, color: COLORS[id], points: chosen.name.endsWith("_daily") ? everyDay(mine.metrics[chosen.name]) : mine.metrics[chosen.name] }]} />
             </div>
           )}
+          {mine && <Lists data={mine} />}
           {more.length > 0 && (
             <details className="more">
               <summary>More numbers</summary>
@@ -97,6 +112,13 @@ export default function Numbers({ id, businesses }: { id: string; businesses: Bu
               </div>
             </details>
           )}
+        </section>
+      )}
+      {mine && businesses[id].play_package && (
+        <section className="card app">
+          <h3>App on Google Play</h3>
+          <KeyNumbers data={mine} rows={copied ? [...COPIED, ...APP] : APP} />
+          {copied && <p className="muted">Copied from Play Console on {new Date(`${copied}T00:00`).toLocaleDateString([], { month: "long", day: "numeric" })}. These don&apos;t update by themselves until Google Play is connected.</p>}
         </section>
       )}
       {missing.length > 0 && mine && known(mine, MAIN).length > 0 && <p className="muted missing">Not connected yet: {missing.map((c) => c.label).join(", ")}. <Link href="/connections">Connect</Link></p>}

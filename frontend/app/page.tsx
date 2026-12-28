@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { KeyNumbers } from "@/components/business/Numbers";
+import { ShopNumbers } from "@/components/business/Shop";
 import { BizName } from "@/components/ui";
 import { Analytics, Businesses, Costs, ONLINE } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
@@ -17,10 +18,10 @@ export default function Home() {
       <header className="head"><h1>Your businesses</h1>{costs && <a className="chip" href="#ai-use">{costs.month_tokens.toLocaleString()} AI tokens this month</a>}</header>
       {failed && <p className="notice bad">Can&apos;t reach the backend.{!ONLINE && " Is it running on port 8000?"}</p>}
       <section className="homes">
-        {Object.entries(biz ?? {}).map(([id]) => (
+        {Object.entries(biz ?? {}).map(([id, b]) => (
           <div className="card home" key={id}>
             <div className="row between"><h2><BizName id={id} businesses={biz} /></h2><Link className="btn" href={`/${id}`}>Open</Link></div>
-            {analytics?.[id] ? <KeyNumbers data={analytics[id]} /> : <p className="muted">Loading…</p>}
+            {b.shop ? <ShopNumbers id={id} /> : analytics?.[id] ? <KeyNumbers data={analytics[id]} /> : <p className="muted">Loading…</p>}
           </div>
         ))}
       </section>

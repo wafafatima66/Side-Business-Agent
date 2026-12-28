@@ -17,7 +17,7 @@ from .agents import AGENTS
 from .agents.instagram import make_image
 from .businesses import BUSINESSES
 from .config import settings
-from .db import Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal, init_db
+from .db import Breakdown, Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal, init_db
 from .connectors import Problem
 from .publisher import publish, publish_to_database, unpublish_from_database
 from .runner import create_run, execute_run, fail_interrupted_runs
@@ -300,6 +300,7 @@ def analytics(days: int = 30):
                 metrics.setdefault(m.name, []).append({"date": m.date, "value": m.value})
             out[key] = {
                 "metrics": metrics,
+                "breakdowns": {b.name: b.rows for b in db.scalars(select(Breakdown).where(Breakdown.business == key))},
                 "connections": [c.to_dict() for c in db.scalars(select(Connection).where(Connection.business == key).order_by(Connection.id))],
                 "last_update": scheduler.last_run(db, key, ["analytics", "weekly_check"], "succeeded"),
                 "last_weekly_check": scheduler.last_run(db, key, ["weekly_check"], "succeeded"),

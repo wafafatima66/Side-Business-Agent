@@ -12,7 +12,8 @@ const STEPS: { title: string; gives: string; steps: React.ReactNode[] }[] = [
       <>Under {link("https://console.cloud.google.com/iam-admin/serviceaccounts", "Service accounts")}, create one, then Keys → Add key → JSON. Save the file as <code>backend/data/google-key.json</code>.</>,
       <>Copy the service account&apos;s email. In {link("https://analytics.google.com", "Google Analytics")}, open Admin → Property access management and add it as Viewer, once per website.</>,
       <>In {link("https://search.google.com/search-console", "Search Console")}, add each website if it isn&apos;t there yet, then Settings → Users and permissions → add the same email.</>,
-      <>For Patchlet installs: in {link("https://play.google.com/console", "Play Console")}, invite the same email under Users and permissions with &quot;View app information&quot;. Then open Download reports → Statistics, copy the Cloud Storage URI and put it in <code>.env</code> as <code>PLAY_BUCKET</code>.</>,
+      <>For Patchlet installs: in {link("https://play.google.com/console", "Play Console")}, open Users and permissions → Invite new users, and enter the same email. Under <b>Account permissions</b>, tick <b>View app information and download bulk reports (read-only)</b>. The reports arrive 3 to 7 days late.</>,
+      <>For first opens and active users in the app: in {link("https://console.firebase.google.com", "Firebase")}, open the app&apos;s project → Project settings → Users and permissions, and add the same email as Viewer.</>,
     ],
   },
   {

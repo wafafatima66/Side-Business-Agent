@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, select, update
 
 from .config import settings
-from .db import BlogPost, Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal
+from .db import Breakdown, BlogPost, Connection, ContentItem, Metric, ReviewFinding, Run, SessionLocal
 from .graph import graph
 
 
@@ -39,6 +39,10 @@ def save_metrics(db, business: str, metrics: list[dict]) -> None:
     """One value per number per day: a newer value for the same day replaces the older one."""
     today = datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
     for m in metrics:
+        if "rows" in m:
+            db.execute(delete(Breakdown).where(Breakdown.business == business, Breakdown.name == m["name"]))
+            db.add(Breakdown(business=business, name=m["name"], rows=m["rows"]))
+            continue
         day = m.get("date") or today
         db.execute(delete(Metric).where(Metric.business == business, Metric.source == m["source"],
                                         Metric.name == m["name"], Metric.date == day))

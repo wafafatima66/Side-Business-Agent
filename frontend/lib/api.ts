@@ -32,7 +32,8 @@ export type ShopData = { products: Product[]; sales: Sale[] };
 
 export type Point = { date: string; value: number };
 export type Connection = { platform: string; label: string; status: "connected" | "setup" | "error"; detail: string };
-export type Analytics = Record<string, { metrics: Record<string, Point[]>; connections: Connection[]; last_update: string | null; last_weekly_check: string | null }>;
+export type Breakdown = { label: string; value: number; before: number };
+export type Analytics = Record<string, { metrics: Record<string, Point[]>; breakdowns: Record<string, Breakdown[]>; connections: Connection[]; last_update: string | null; last_weekly_check: string | null }>;
 export type Costs = { month_total_usd: number; budget_usd: number; month_tokens: number; all_tokens: number; breakdown: { business: string; tokens: number }[] };
 
 async function read<T>(path: string, init?: RequestInit): Promise<T> {

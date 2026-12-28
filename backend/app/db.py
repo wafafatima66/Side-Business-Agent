@@ -101,6 +101,16 @@ class Metric(Base):
     date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
 
 
+class Breakdown(Base):
+    """The newest list behind a number, e.g. visitors per country. Each update replaces the one before."""
+    __tablename__ = "breakdowns"
+    __table_args__ = (UniqueConstraint("business", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    rows: Mapped[list] = mapped_column(JSON)  # [{"label", "value", "before"}], highest first
+
+
 # Name in the API (and in Code Craft Space's blog-posts.json) -> column
 POST_FIELDS = {"slug": "slug", "title": "title", "description": "description", "author": "author", "date": "date",
                "readTime": "read_time", "category": "category", "excerpt": "excerpt", "meta": "meta",

@@ -82,17 +82,17 @@ def _google_headers() -> dict:
     return {"Authorization": f"Bearer {creds.token}"}
 
 
-def _ga4_stream(headers: dict, measurement_id: str) -> tuple[str, str]:
-    """Find the property and data stream of this site's G-XXXX tag among the ones shared with the key."""
+def _ga4_stream(headers: dict, tag: str) -> tuple[str, str]:
+    """Find the property and data stream of a site's G-XXXX tag, or an app's package name, among the ones shared with the key."""
     admin = "https://analyticsadmin.googleapis.com/v1beta"
     summaries = _call("GET", f"{admin}/accountSummaries", headers=headers, params={"pageSize": 200}).json()
     for account in summaries.get("accountSummaries", []):
         for prop in account.get("propertySummaries", []):
             streams = _call("GET", f"{admin}/{prop['property']}/dataStreams", headers=headers).json()
             for s in streams.get("dataStreams", []):
-                if s.get("webStreamData", {}).get("measurementId") == measurement_id:
+                if tag in (s.get("webStreamData", {}).get("measurementId"), s.get("androidAppStreamData", {}).get("packageName")):
                     return prop["property"], s["name"].rsplit("/", 1)[-1]
-    raise NotSetUp(f"Give the Google key's email Viewer access to the Analytics property with tag {measurement_id}")
+    raise NotSetUp(f"Give the Google key's email Viewer access to the Analytics property of {tag}")
 
 
 def google_analytics(biz: dict) -> list[dict]:
@@ -117,7 +117,41 @@ def google_analytics(biz: dict) -> list[dict]:
     for row in report([{"name": "date"}]):
         d = row["dimensionValues"][0]["value"]
         out.append(_metric("ga4", "visitors_daily", row["metricValues"][0]["value"], f"{d[:4]}-{d[4:6]}-{d[6:]}"))
-    return out
+    return out + [_ga4_list(headers, prop, stream, name, days) for name in GA4_LISTS for days in (7, 30)]
+
+
+GA4_LISTS = {"pages": ("pageTitle", "screenPageViews"), "countries": ("country", "activeUsers"), "sources": ("sessionPrimaryChannelGroup", "sessions")}
+
+
+def _ga4_list(headers: dict, prop: str, stream: str, name: str, days: int) -> dict:
+    """The top of one list, with the same number for the days before it."""
+    dimension, metric = GA4_LISTS[name]
+    rows = _call("POST", f"https://analyticsdata.googleapis.com/v1beta/{prop}:runReport", headers=headers, json={
+        "dateRanges": [{"name": "now", "startDate": f"{days}daysAgo", "endDate": "yesterday"},
+                       {"name": "before", "startDate": f"{2 * days}daysAgo", "endDate": f"{days + 1}daysAgo"}],
+        "dimensions": [{"name": dimension}],
+        "dimensionFilter": {"filter": {"fieldName": "streamId", "stringFilter": {"value": stream}}},
+        "metrics": [{"name": metric}], "limit": 1000,
+    }).json().get("rows", [])
+    seen: dict[str, dict] = {}
+    for row in rows:
+        label, period = (d["value"] for d in row["dimensionValues"])
+        seen.setdefault(label, {"now": 0, "before": 0})[period] = int(row["metricValues"][0]["value"])
+    top = sorted(((k, v) for k, v in seen.items() if v["now"]), key=lambda kv: -kv[1]["now"])[:6]
+    return {"source": "ga4", "name": f"{name}_{days}d", "rows": [{"label": k, "value": v["now"], "before": v["before"]} for k, v in top]}
+
+
+def app_analytics(biz: dict) -> list[dict]:
+    """How the Android app is used, from Firebase. Counts only people who allowed statistics in the app."""
+    headers = _google_headers()
+    prop, stream = _ga4_stream(headers, biz["play_package"])
+    rows = _call("POST", f"https://analyticsdata.googleapis.com/v1beta/{prop}:runReport", headers=headers, json={
+        "dateRanges": [{"startDate": "28daysAgo", "endDate": "yesterday"}],
+        "dimensionFilter": {"filter": {"fieldName": "streamId", "stringFilter": {"value": stream}}},
+        "metrics": [{"name": "newUsers"}, {"name": "activeUsers"}],
+    }).json().get("rows", [])
+    first, active = [v["value"] for v in rows[0]["metricValues"]] if rows else (0, 0)
+    return [_metric("firebase", "app_first_opens_28d", first), _metric("firebase", "app_active_users_28d", active)]
 
 
 def search_console(biz: dict) -> list[dict]:
@@ -157,33 +191,47 @@ def search_console(biz: dict) -> list[dict]:
     return out
 
 
+def _play_report(headers: dict, bucket: str, kind: str, package: str, dimension: str) -> list[dict] | None:
+    """The rows of the last 30 days from one of Google Play's monthly report files. None when there is no file yet."""
+    today, rows, found = date.today(), [], False
+    since = (today - timedelta(days=DAYS)).isoformat()
+    for month in sorted({since[:7].replace("-", ""), today.strftime("%Y%m")}):
+        name = quote(f"stats/{kind}/{kind}_{package}_{month}_{dimension}.csv", safe="")
+        try:
+            resp = _call("GET", f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{name}", headers=headers, params={"alt": "media"})
+        except Problem as exc:
+            if " 404" in str(exc):  # this month's file isn't written yet
+                continue
+            if " 403" in str(exc):
+                raise NotSetUp("In Play Console, invite the Google key's email with \"View app information and download bulk reports\"") from None
+            raise
+        found = True
+        rows += [r for r in csv.DictReader(io.StringIO(resp.content.decode("utf-16"))) if r["Date"] >= since]
+    return rows if found else None
+
+
 def google_play(biz: dict) -> list[dict]:
     bucket = Settings().play_bucket.strip().removeprefix("gs://").split("/")[0]
     if not bucket:
         raise NotSetUp("Add PLAY_BUCKET from Play Console")
     headers = _google_headers()
-    today, rows, found = date.today(), {}, False
-    for month in {(today - timedelta(days=DAYS)).strftime("%Y%m"), today.strftime("%Y%m")}:
-        name = quote(f"stats/installs/installs_{biz['play_package']}_{month}_overview.csv", safe="")
-        try:
-            resp = _call("GET", f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{name}",
-                         headers=headers, params={"alt": "media"})
-        except Problem as exc:
-            if " 404" in str(exc):  # this month's file isn't written yet
-                continue
-            raise
-        found = True
-        for row in csv.DictReader(io.StringIO(resp.content.decode("utf-16"))):
-            rows[row["Date"]] = row
-    if not found:
+    days = _play_report(headers, bucket, "installs", biz["play_package"], "overview")
+    if days is None:
         raise Problem("No install reports in the bucket yet. Google adds them 3 to 7 days late")
-    since = (today - timedelta(days=DAYS)).isoformat()
-    recent = {d: r for d, r in rows.items() if d >= since}
-    installs = {d: float(r.get("Daily User Installs") or r.get("Daily Device Installs") or 0) for d, r in recent.items()}
+    installs = {r["Date"]: float(r.get("Daily User Installs") or r.get("Daily Device Installs") or 0) for r in days}
     out = [_metric("play", "installs_30d", sum(installs.values()))]
-    if recent and recent[max(recent)].get("Active Device Installs"):
-        out.append(_metric("play", "active_devices", recent[max(recent)]["Active Device Installs"]))
-    return out + [_metric("play", "installs_daily", v, d) for d, v in installs.items()]
+    newest = max(days, key=lambda r: r["Date"], default={})
+    if active := newest.get("Active Device Installs") or newest.get("Installs on active devices"):
+        out.append(_metric("play", "active_devices", active))
+    out += [_metric("play", "installs_daily", v, d) for d, v in installs.items()]
+    # Column names differ in upper and lower case between Google's reports
+    store = [{k.lower(): v for k, v in r.items() if k} for r in _play_report(headers, bucket, "store_performance", biz["play_package"], "country") or []]
+    if store:
+        visitors = sum(float(r.get("store listing visitors") or 0) for r in store)
+        out.append(_metric("play", "store_visitors_30d", visitors))
+        if visitors:
+            out.append(_metric("play", "store_conversion", round(100 * sum(float(r.get("store listing acquisitions") or 0) for r in store) / visitors, 1)))
+    return out
 
 
 # --- Instagram --------------------------------------------------------------
@@ -237,6 +285,7 @@ CONNECTORS = {
     "search_console": ("Search Console", lambda b: b.get("site"), search_console),
     "instagram": ("Instagram", lambda b: b.get("instagram"), instagram),
     "google_play": ("Google Play installs", lambda b: b.get("play_package"), google_play),
+    "app_analytics": ("App use (Firebase)", lambda b: b.get("play_package"), app_analytics),
 }
 
 
