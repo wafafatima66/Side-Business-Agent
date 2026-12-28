@@ -151,6 +151,29 @@ class ContactMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class Product(Base):
+    """Something a business bought to sell (shop.py)."""
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    total_cost: Mapped[float] = mapped_column(Float)  # for all pieces together
+    quantity: Mapped[int] = mapped_column(Integer)
+    sale_price: Mapped[float] = mapped_column(Float)  # for one piece
+
+
+class Sale(Base):
+    """Money that came in, from a product or something else."""
+    __tablename__ = "sales"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business: Mapped[str] = mapped_column(String(64), index=True)
+    product_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    amount: Mapped[float] = mapped_column(Float)
+    date: Mapped[str] = mapped_column(String(10))
+    note: Mapped[str] = mapped_column(String(300), default="")
+
+
 class LoginFailure(Base):
     """A recent wrong password on the online dashboard, to stop guessing (see login.py)."""
     __tablename__ = "login_failures"

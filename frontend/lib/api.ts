@@ -2,7 +2,7 @@
 export const ONLINE = process.env.NEXT_PUBLIC_ONLINE === "1";
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean; api_key?: string };
+export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean; api_key?: string; shop?: boolean };
 export type Businesses = Record<string, Business>;
 
 export type Run = {
@@ -25,6 +25,10 @@ export type ContactMessage = {
   id: number; business: string; name: string; email: string; phone: string; company: string; package: string; timeline: string;
   message: string; status: "new" | "read"; created_at: string;
 };
+
+export type Product = { id: number; name: string; total_cost: number; quantity: number; sale_price: number; sold: number; earned: number };
+export type Sale = { id: number; product_id: number | null; quantity: number; amount: number; date: string; note: string };
+export type ShopData = { products: Product[]; sales: Sale[] };
 
 export type Point = { date: string; value: number };
 export type Connection = { platform: string; label: string; status: "connected" | "setup" | "error"; detail: string };

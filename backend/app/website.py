@@ -63,6 +63,8 @@ def call(method: str, path: str, url: str | None = None, **kw):
         raise WebsiteError(f"Couldn't reach the website API ({type(exc).__name__}). Nothing was changed") from None
     if resp.status_code == 401:
         raise WebsiteError("The website API refused the key. WEBSITE_ADMIN_KEY must be the same in .env and on the host")
+    if resp.status_code == 400 and isinstance(why := resp.json().get("detail"), str):
+        raise WebsiteError(why)
     if resp.status_code >= 400:
         raise WebsiteError(f"The website API answered with error {resp.status_code}. Nothing was changed")
     return resp.json()

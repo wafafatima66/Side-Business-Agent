@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from . import google_signin, login, public_api, scheduler, website
+from . import google_signin, login, public_api, scheduler, shop, website
 from .agents import AGENTS
 from .agents.instagram import make_image
 from .businesses import BUSINESSES
@@ -48,7 +48,8 @@ else:
         allow_headers=["*"],
     )
 app.add_middleware(public_api.ContactCORS)
-app.include_router(public_api.router)  # so the websites can be developed against this backend too
+app.include_router(public_api.router)
+app.include_router(shop.router)  # so the websites can be developed against this backend too
 app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
 
 
@@ -205,31 +206,61 @@ def unpublish_content(item_id: int):
         return item.to_dict()
 
 
-def _messages(business: str, method: str, path: str, local, **kw):
-    """Contact form messages: from the online website API once it is connected, otherwise from this database."""
+def _shared(business: str, method: str, path: str, local, **kw):
+    """Messages, products and sales: from the online website API once it is connected, otherwise from this database."""
     if business not in BUSINESSES:
         raise HTTPException(404, "Not found")
     if not website.online():
         return local()
     try:
-        return website.call(method, f"{business}/messages{path}", **kw)
+        return website.call(method, f"{business}/{path}", **kw)
     except website.WebsiteError as exc:
         raise HTTPException(502, str(exc))
 
 
 @app.get("/messages")
 def list_messages(business: str):
-    return _messages(business, "GET", "", lambda: public_api.messages_of(business))
+    return _shared(business, "GET", "messages", lambda: public_api.messages_of(business))
 
 
 @app.post("/messages/{message_id}/status")
 def set_message_status(message_id: int, business: str, body: public_api.MessageStatus):
-    return _messages(business, "POST", f"/{message_id}/status", lambda: public_api.mark_message(business, message_id, body), json=body.model_dump())
+    return _shared(business, "POST", f"messages/{message_id}/status", lambda: public_api.mark_message(business, message_id, body), json=body.model_dump())
 
 
 @app.delete("/messages/{message_id}")
 def delete_message(message_id: int, business: str):
-    return _messages(business, "DELETE", f"/{message_id}", lambda: public_api.delete_message(business, message_id))
+    return _shared(business, "DELETE", f"messages/{message_id}", lambda: public_api.delete_message(business, message_id))
+
+
+@app.get("/shop")
+def get_shop(business: str):
+    return _shared(business, "GET", "shop", lambda: shop.overview(business))
+
+
+@app.post("/shop/products")
+def add_product(business: str, body: shop.ProductIn):
+    return _shared(business, "POST", "shop/products", lambda: shop.add_product(business, body), json=body.model_dump())
+
+
+@app.post("/shop/products/{product_id}")
+def change_product(product_id: int, business: str, body: shop.ProductIn):
+    return _shared(business, "POST", f"shop/products/{product_id}", lambda: shop.change_product(business, product_id, body), json=body.model_dump())
+
+
+@app.delete("/shop/products/{product_id}")
+def delete_product(product_id: int, business: str):
+    return _shared(business, "DELETE", f"shop/products/{product_id}", lambda: shop.delete_product(business, product_id))
+
+
+@app.post("/shop/sales")
+def add_sale(business: str, body: shop.SaleIn):
+    return _shared(business, "POST", "shop/sales", lambda: shop.add_sale(business, body), json=body.model_dump(mode="json"))
+
+
+@app.delete("/shop/sales/{sale_id}")
+def delete_sale(sale_id: int, business: str):
+    return _shared(business, "DELETE", f"shop/sales/{sale_id}", lambda: shop.delete_sale(business, sale_id))
 
 
 @app.get("/tasks")

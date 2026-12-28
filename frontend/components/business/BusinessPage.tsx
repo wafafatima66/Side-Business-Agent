@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import Content from "./Content";
 import Messages from "./Messages";
 import Numbers from "./Numbers";
+import Shop from "./Shop";
 import Todos from "./Todos";
 import { BizName } from "@/components/ui";
 import { Businesses, ONLINE } from "@/lib/api";
@@ -25,9 +26,10 @@ export default function BusinessPage() {
           <h1><BizName id={id} businesses={biz} /></h1>
           <p className="muted">{site ? <a href={site} target="_blank" rel="noreferrer">{site.replace(/^https?:\/\/(www\.)?/, "")}</a> : "No website"}</p>
         </div>
-        <nav className="row jump" aria-label="On this page"><a href="#analytics">Analytics</a><a href="#todo">To-do</a>{creates && <a href="#content">Content</a>}{biz[id].contact && <a href="#messages">Messages</a>}</nav>
+        <nav className="row jump" aria-label="On this page">{biz[id].shop && <a href="#earnings">Earnings</a>}<a href="#analytics">Analytics</a><a href="#todo">To-do</a>{creates && <a href="#content">Content</a>}{biz[id].contact && <a href="#messages">Messages</a>}</nav>
       </header>
       {failed && <p className="notice bad">Can&apos;t reach the backend.</p>}
+      {biz[id].shop && <Shop id={id} />}
       <Numbers id={id} businesses={biz} />
       <Todos id={id} businesses={biz} />
       {creates && <Content id={id} businesses={biz} />}

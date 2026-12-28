@@ -55,6 +55,7 @@ BUSINESSES: dict[str, dict] = {
         "repo": None,
         "instagram": "the.funfactory26",
         "instagram_token": "instagram_token_fun_factory",
+        "shop": True,  # products and earnings (shop.py)
         "video_day": 1,  # Tuesday: puts "Make this week's video" on the to-do list (scheduler.py)
         "agents": ["video"],
     },
