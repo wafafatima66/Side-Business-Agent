@@ -2,16 +2,17 @@
 import { useState } from "react";
 import RunDrawer from "@/components/RunDrawer";
 import { BizName } from "@/components/ui";
-import { AGENT_LABEL, Businesses, Run, asDate } from "@/lib/api";
+import { AGENT_LABEL, Businesses, Costs, Run, asDate } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 export default function Activity() {
   const { data: biz } = usePoll<Businesses>("/businesses", 30000);
   const { data: runs, failed } = usePoll<Run[]>("/runs?limit=100", 5000);
+  const { data: costs } = usePoll<Costs>("/costs");
   const [open, setOpen] = useState<number | null>(null);
   return (
     <>
-      <header className="head"><div><h1>Activity</h1><p className="muted">Everything that ran, by you or by itself</p></div></header>
+      <header className="head"><div><h1>Activity</h1><p className="muted">Everything that ran, by you or by itself</p></div>{costs && <span className="chip">AI cost this month: ${costs.month_total_usd.toFixed(2)}</span>}</header>
       {failed && <p className="notice bad">Can&apos;t reach the backend.</p>}
       <section className="card flush scroll">
         <table>

@@ -26,10 +26,12 @@ const STEPS: { title: string; gives: string; steps: React.ReactNode[] }[] = [
   },
   {
     title: "2. Instagram: one token per account", gives: "Followers, reach, views and posts", steps: [
-      <>Each account must be a Business or Creator account (free, in the Instagram app settings).</>,
-      <>At {link("https://developers.facebook.com/apps", "Meta for Developers")}, create a Business app and add the Instagram product.</>,
-      <>Open Instagram → API setup with Instagram business login, add your three accounts and press Generate token next to each.</>,
-      <>Put them in <code>.env</code>: <code>INSTAGRAM_TOKEN_PRODUCT_SHELF</code>, <code>INSTAGRAM_TOKEN_PATCHLET</code>, <code>INSTAGRAM_TOKEN_FUN_FACTORY</code>. They are renewed for you after that.</>,
+      <>In the Instagram app, make each account public and professional: Settings → Account type and tools → Switch to professional account. It is free, and no Facebook Page is needed.</>,
+      <>At {link("https://developers.facebook.com/apps", "Meta for Developers")}, press <b>Create App</b>. Use case: <b>Other</b>. App type: <b>Business</b>. Give it a name and your email.</>,
+      <>Scroll to <b>Instagram</b> and press <b>Set up</b>. In the left menu, open Instagram → <b>API setup with Instagram login</b>.</>,
+      <>Under <b>Generate access tokens</b>, add your Instagram account and log in to it. Repeat for each account.</>,
+      <>Press <b>Generate token</b> next to an account, allow profile and insights, and copy the token. Meta shows a long text: that is the token.</>,
+      <>Paste it in <code>.env</code> on your computer, next to its name: <code>INSTAGRAM_TOKEN_PRODUCT_SHELF</code>, <code>INSTAGRAM_TOKEN_PATCHLET</code> or <code>INSTAGRAM_TOKEN_FUN_FACTORY</code>. It lasts 60 days, and the dashboard renews it for you.</>,
     ],
   },
 ];

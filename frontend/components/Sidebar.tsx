@@ -6,7 +6,7 @@ import { Businesses, ONLINE, Task, post } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
 const ICONS = {
-  overview: "M4 11l8-7 8 7v9H4zM10 20v-6h4v6",
+  home: "M4 11l8-7 8 7v9H4zM10 20v-6h4v6",
   connections: "M10 14l4-4M8 11l-2 2a3.5 3.5 0 005 5l2-2M16 13l2-2a3.5 3.5 0 00-5-5l-2 2",
   activity: "M3 12h4l3-8 4 16 3-8h4",
 };
@@ -29,7 +29,7 @@ export default function Sidebar() {
     <aside className="sidebar">
       <div className="brand"><span className="logo">S</span>Side-Business Agent</div>
       <nav>
-        {item("/", "overview", "Overview")}
+        {item("/", "home", "Home")}
         <div className="side-label">Businesses</div>
         {Object.entries(biz ?? {}).map(([id, b]) => {
           const count = tasks?.filter((t) => t.business === id).length ?? 0;

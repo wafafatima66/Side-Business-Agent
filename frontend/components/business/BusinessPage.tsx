@@ -15,7 +15,7 @@ export default function BusinessPage() {
   const { data: biz, failed } = usePoll<Businesses>("/businesses", 30000);
   if (failed && !biz) return <p className="notice bad">Can&apos;t reach the backend.{!ONLINE && " Is it running on port 8000?"}</p>;
   if (!biz) return <p className="muted">Loading…</p>;
-  if (!biz[id]) return <p className="notice">There is no page here. <Link href="/">Go to the overview</Link></p>;
+  if (!biz[id]) return <p className="notice">There is no page here. <Link href="/">Go to the home page</Link></p>;
   const site = biz[id].site;
   const creates = biz[id].agents.length > 0;
   return (

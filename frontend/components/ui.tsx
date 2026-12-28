@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { usePoll } from "@/lib/usePoll";
-import { API, Businesses, CLAUDE_CHAT, ContentItem, Point, Task, VIDEO_REQUEST, post } from "@/lib/api";
+import { API, Businesses, CLAUDE_CHAT, ContentItem, Task, VIDEO_REQUEST, post } from "@/lib/api";
 import { promptFor } from "@/lib/prompts";
 
 /** Each business keeps its colour everywhere. */
@@ -46,29 +46,6 @@ export function Prompt({ text, label = "Copy fix prompt", open }: { text: string
   );
 }
 
-/** A small trend line. Needs at least two days of numbers. */
-export function Spark({ points, label }: { points: Point[]; label: string }) {
-  const [hover, setHover] = useState<number | null>(null);
-  if (points.length < 2) return null;
-  const W = 110, H = 40, vals = points.map((p) => p.value), min = Math.min(...vals), span = Math.max(...vals) - min || 1;
-  const xy = vals.map((v, i) => [4 + (i * (W - 8)) / (vals.length - 1), H - 5 - ((v - min) / span) * (H - 10)]);
-  const p = hover === null ? null : points[hover];
-  return (
-    <div className="spark">
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${label}, ${points[0].date} to ${points[points.length - 1].date}`}
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          setHover(Math.max(0, Math.min(vals.length - 1, Math.round(((e.clientX - box.left) / box.width) * (vals.length - 1)))));
-        }}>
-        <polyline points={xy.map((c) => c.join(",")).join(" ")} fill="none" stroke="var(--spark)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-        {hover !== null && <circle cx={xy[hover][0]} cy={xy[hover][1]} r="4" fill="var(--accent)" stroke="var(--card)" strokeWidth="2" />}
-      </svg>
-      {p && <span className="tip">{p.date}: {p.value}</span>}
-    </div>
-  );
-}
-
 /** Claude makes the videos: this copies the request, then opens the chat to paste it in. */
 export function VideoButton() {
   const [asked, setAsked] = useState<"" | "copied" | "not copied">("");
@@ -87,20 +64,19 @@ export function VideoButton() {
   );
 }
 
-export function TaskRow({ task, businesses, onChange, compact }: { task: Task; businesses: Businesses | null; onChange: () => void; compact?: boolean }) {
+export function TaskRow({ task, businesses, onChange }: { task: Task; businesses: Businesses | null; onChange: () => void }) {
   const set = async (status: Task["status"]) => { await post(`/tasks/${task.id}/status`, { status }); onChange(); };
   return (
     <li className={`task ${task.status}`}>
       <input type="checkbox" checked={task.status === "done"} aria-label={`Mark done: ${task.finding}`} onChange={(e) => set(e.target.checked ? "done" : "open")} />
       <div className="task-body">
         <div className="task-title">{task.finding}</div>
-        {!compact && task.suggestion && <div className="muted">{task.suggestion}</div>}
-        {!compact && task.status === "open" && task.source === "video" && <div className="create"><VideoButton /></div>}
-        {!compact && task.status === "open" && task.source !== "video" && businesses?.[task.business] && <Prompt text={promptFor(businesses[task.business], [task])} />}
-        {compact && <div className="muted"><BizName id={task.business} businesses={businesses} /></div>}
+        {task.suggestion && <div className="muted">{task.suggestion}</div>}
+        {task.status === "open" && task.source === "video" && <div className="create"><VideoButton /></div>}
+        {task.status === "open" && task.source !== "video" && businesses?.[task.business] && <Prompt text={promptFor(businesses[task.business], [task])} />}
       </div>
       {task.source === "by_hand" ? <span className="pill">check by hand</span> : <span className={`pill ${task.severity}`}>{task.severity}</span>}
-      {!compact && task.status !== "done" && (
+      {task.status !== "done" && (
         <button className="link" onClick={() => set(task.status === "ignored" ? "open" : "ignored")}>{task.status === "ignored" ? "Restore" : "Ignore"}</button>
       )}
     </li>
