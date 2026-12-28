@@ -7,7 +7,7 @@ export type Businesses = Record<string, Business>;
 
 export type Run = {
   id: number; business: string; agent: string; status: "running" | "succeeded" | "failed";
-  summary: string | null; error: string | null; model: string | null; cost_usd: number; started_at: string; finished_at: string | null;
+  summary: string | null; error: string | null; model: string | null; cost_usd: number; input_tokens: number; output_tokens: number; started_at: string; finished_at: string | null;
 };
 
 export type ContentItem = {
@@ -29,7 +29,7 @@ export type ContactMessage = {
 export type Point = { date: string; value: number };
 export type Connection = { platform: string; label: string; status: "connected" | "setup" | "error"; detail: string };
 export type Analytics = Record<string, { metrics: Record<string, Point[]>; connections: Connection[]; last_update: string | null; last_weekly_check: string | null }>;
-export type Costs = { month_total_usd: number; budget_usd: number };
+export type Costs = { month_total_usd: number; budget_usd: number; month_tokens: number; all_tokens: number; breakdown: { business: string; tokens: number }[] };
 
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, { cache: "no-store", ...init });

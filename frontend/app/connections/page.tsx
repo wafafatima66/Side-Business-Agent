@@ -27,7 +27,8 @@ const STEPS: { title: string; gives: string; steps: React.ReactNode[] }[] = [
   {
     title: "2. Instagram: one token per account", gives: "Followers, reach, views and posts", steps: [
       <>In the Instagram app, make each account public and professional: Settings → Account type and tools → Switch to professional account. It is free, and no Facebook Page is needed.</>,
-      <>At {link("https://developers.facebook.com/apps", "Meta for Developers")}, press <b>Create App</b>. Use case: <b>Other</b>. App type: <b>Business</b>. Give it a name and your email.</>,
+      <>At {link("https://developers.facebook.com/apps", "Meta for Developers")}, log in with your own Facebook account. No Create App button? Register as a developer first: open {link("https://developers.facebook.com/async/registration", "Meta's registration page")}, press <b>Next</b>, confirm your phone number and email, and choose an occupation.</>,
+      <>Press <b>Create App</b> and enter a name and your email. Use case: <b>Other</b>. App type, if it asks: <b>Business</b>. Business portfolio: <b>I don&apos;t want to connect a business portfolio yet</b>.</>,
       <>Scroll to <b>Instagram</b> and press <b>Set up</b>. In the left menu, open Instagram → <b>API setup with Instagram login</b>.</>,
       <>Under <b>Generate access tokens</b>, add your Instagram account and log in to it. Repeat for each account.</>,
       <>Press <b>Generate token</b> next to an account, allow profile and insights, and copy the token. Meta shows a long text: that is the token.</>,

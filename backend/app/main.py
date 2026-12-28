@@ -316,20 +316,24 @@ def google_disconnect():
 
 @app.get("/costs")
 def costs():
-    """Spend this month, by business and agent."""
+    """AI use: money and tokens this month, by business and agent, and tokens since the start."""
     month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    used = func.coalesce(func.sum(Run.input_tokens + Run.output_tokens), 0)
     with SessionLocal() as db:
+        all_tokens = db.scalar(select(used))
         rows = db.execute(
-            select(Run.business, Run.agent, func.count(Run.id), func.sum(Run.cost_usd))
+            select(Run.business, Run.agent, func.count(Run.id), func.sum(Run.cost_usd), used)
             .where(Run.started_at >= month_start)
             .group_by(Run.business, Run.agent)
         ).all()
     breakdown = [
-        {"business": b, "agent": a, "runs": n, "cost_usd": round(c or 0, 4)} for b, a, n, c in rows
+        {"business": b, "agent": a, "runs": n, "cost_usd": round(c or 0, 4), "tokens": t} for b, a, n, c, t in rows
     ]
     total = round(sum(r["cost_usd"] for r in breakdown), 4)
     return {
         "month_total_usd": total,
+        "month_tokens": sum(r["tokens"] for r in breakdown),
+        "all_tokens": all_tokens,
         "budget_usd": settings.monthly_budget_usd,
         "budget_left_usd": round(max(settings.monthly_budget_usd - total, 0), 4),
         "breakdown": breakdown,
