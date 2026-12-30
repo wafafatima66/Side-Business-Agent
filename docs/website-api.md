@@ -12,6 +12,10 @@ Blog posts and contact messages live in one online database, in one table each. 
 
 One post: add its slug, for example `/api/v1/code-craft-space/posts/restaurant-gift-cards-sell-more`. Reading posts needs no key.
 
+Patchlet's app also keeps its journals, streaks and downloads here: see the [Patchlet API](patchlet-api.md).
+
+Product Shelf's sellers, shops and products can be kept here too: see the [Product Shelf API](product-shelf-api.md). The live site still uses Neon.
+
 What to change in each website: [Code Craft Space](connect-code-craft-space.md), [Product Shelf](connect-product-shelf.md), [Patchlet](connect-patchlet.md). The examples below use Code Craft Space.
 
 ## 1. All posts
@@ -57,7 +61,7 @@ Only `email` and `message` are required (message: up to 5,000 characters). An op
 | 429 | More than 20 messages in a minute |
 | 503 | The site's key isn't set on the host: run the `keys` command below |
 
-Call it from the website's **server**, never from the browser, so the key stays secret. Only Patchlet's form is sent from the browser: it needs no key, gives **403** from any other website, and takes 3 messages a minute from one visitor.
+Call it from the website's **server**, never from the browser, so the key stays secret. Only Patchlet's form is sent from the browser: it has a few more optional fields ([Patchlet API](patchlet-api.md)), needs no key, gives **403** from any other website, and takes 3 messages a minute from one visitor.
 
 ## Hosting
 

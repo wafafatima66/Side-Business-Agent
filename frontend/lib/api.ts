@@ -2,7 +2,7 @@
 export const ONLINE = process.env.NEXT_PUBLIC_ONLINE === "1";
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean; api_key?: string; shop?: boolean };
+export type Business = { name: string; site: string | null; repo?: string | null; folder?: string; app_folder?: string; instagram: string | null; play_package?: string; agents: string[]; blog?: { store?: string }; contact?: boolean; api_key?: string; shop?: boolean; journal?: boolean; sellers?: boolean };
 export type Businesses = Record<string, Business>;
 
 export type Run = {
@@ -25,6 +25,23 @@ export type Task = {
 export type ContactMessage = {
   id: number; business: string; name: string; email: string; phone: string; company: string; package: string; timeline: string;
   message: string; status: "new" | "read"; created_at: string;
+  kind?: "question" | "problem" | "idea" | null; source?: "website" | "app" | null; app_version?: string | null; device?: string | null; uid?: string | null;
+};
+
+export type PatchletOverview = {
+  people: number; new_this_week: number; active_today: number; pages: number; downloads: number;
+  days: { day: string; pages: number; downloads: number; active: number }[];
+};
+export type PatchletPerson = { uid: string; name: string; email: string; joined: string; last_seen: string; pages: number; downloads: number; current: number; longest: number };
+export type PatchletPersonDetail = {
+  uid: string; name: string; email: string; joined: string; last_seen: string; current_streak: number; longest_streak: number; total_days: number;
+  nickname: string | null; nickname_blocked: boolean; on_leaderboard: boolean; messages: number; days: { day: string; pages: number; downloads: Record<string, number> }[];
+};
+
+export type ShelfSellers = {
+  sellers: number; new_this_week: number; with_products: number; products: number; max_products: number; found: number;
+  people: { id: string; email: string; joined: string; name: string | null; slug: string | null; template: string | null; changed: string | null; products: number }[];
+  requests: { id: string; email: string; shop_name: string; shop_slug: string; wanted: string; note: string; created_at: string }[];
 };
 
 export type Product = { id: number; name: string; total_cost: number; quantity: number; sale_price: number; sold: number; earned: number };

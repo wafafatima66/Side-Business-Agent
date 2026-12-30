@@ -7,6 +7,10 @@ import Messages from "./Messages";
 import Numbers from "./Numbers";
 import Shop from "./Shop";
 import Todos from "./Todos";
+import Overview from "@/components/patchlet/Overview";
+import People from "@/components/patchlet/People";
+import Streaks from "@/components/patchlet/Streaks";
+import Sellers from "@/components/shelf/Sellers";
 import { Businesses, ONLINE, Task } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 
@@ -31,10 +35,11 @@ export default function BusinessPage() {
   if (failed && !biz) return <p className="notice bad">Can&apos;t reach the backend.{!ONLINE && " Is it running on port 8000?"}</p>;
   if (!biz) return <p className="muted">Loading…</p>;
   if (!biz[id]) return <p className="notice">There is no page here. <Link href="/">Go to the home page</Link></p>;
-  const { site, shop, contact, agents, name } = biz[id];
+  const { site, shop, contact, agents, name, journal, sellers } = biz[id];
   const open = tasks?.filter((t) => t.business === id && t.status === "open").length;
   const tabs: [string, string, number?][] = [
-    ...(shop ? [["earnings", "Earnings"] as [string, string]] : []), ...(site ? [["analytics", "Analytics"] as [string, string]] : []), ["todo", "To-do", open],
+    ...(journal ? [["overview", "Overview"], ["people", "People"], ["streaks", "Streaks"]] as [string, string][] : []),
+    ...(shop ? [["earnings", "Earnings"] as [string, string]] : []), ...(site ? [["analytics", "Analytics"] as [string, string]] : []), ...(sellers ? [["sellers", "Sellers"] as [string, string]] : []), ["todo", "To-do", open],
     ...(agents.length ? [["content", "Content"] as [string, string]] : []), ...(contact ? [["messages", "Messages"] as [string, string]] : []),
   ];
   const tab = tabs.some(([key]) => key === hash) ? hash : tabs[0][0];
@@ -48,6 +53,10 @@ export default function BusinessPage() {
         {tabs.map(([key, label, count]) => <a key={key} href={`#${key}`} className={key === tab ? "active" : ""} aria-current={key === tab ? "page" : undefined}>{label}{!!count && <span> {count}</span>}</a>)}
       </nav>
       {failed && <p className="notice bad">Can&apos;t reach the backend.</p>}
+      {tab === "overview" && <Overview />}
+      {tab === "people" && <People />}
+      {tab === "streaks" && <Streaks />}
+      {tab === "sellers" && <Sellers site={site ?? ""} />}
       {tab === "earnings" && <Shop id={id} />}
       {tab === "analytics" && <Numbers id={id} businesses={biz} />}
       {tab === "todo" && <Todos id={id} businesses={biz} />}

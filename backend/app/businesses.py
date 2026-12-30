@@ -28,6 +28,7 @@ BUSINESSES: dict[str, dict] = {
                  "categories": ["Selling Online", "Product Catalogs", "Social Selling", "Small Business"]},
         "contact": True,
         "api_key": "product_shelf_api_key",
+        "sellers": True,  # its accounts, shops and products are kept here (product_shelf.py)
         "agents": ["blog", "instagram"],
     },
     "patchlet": {
@@ -47,6 +48,7 @@ BUSINESSES: dict[str, dict] = {
         "instagram": "patchlet_app",
         "instagram_token": "instagram_token_patchlet",
         "play_package": "com.patchlet.app",
+        "journal": True,  # its app keeps journals, streaks and downloads here (patchlet.py)
         "agents": [],
     },
     "fun-factory": {

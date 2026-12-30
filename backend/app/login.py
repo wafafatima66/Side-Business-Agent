@@ -19,7 +19,7 @@ from starlette.datastructures import MutableHeaders
 
 from .config import settings
 from .db import LoginFailure, SessionLocal
-from .public_api import visitor
+from .public_api import PATCHLET, PATCHLET_APP, admin_key_ok, visitor
 
 OPEN = {"/health", "/login"}
 OPEN_PREFIX = "/api/v1/"  # the websites' API, which checks its own keys (public_api.py)
@@ -56,6 +56,13 @@ def _signed_in(request: Request) -> bool:
     return hmac.compare_digest(_sign(expires).encode(), signature.encode()) and int(expires) > time.time()
 
 
+def _api_open(path: str, request: Request) -> bool:
+    """The websites' API is open. Of Patchlet's part only what its app calls is: the rest shows people's names and emails."""
+    if path != PATCHLET and not path.startswith(PATCHLET + "/"):
+        return True
+    return bool(PATCHLET_APP.fullmatch(path)) or admin_key_ok(request.headers.get("x-admin-key", ""))
+
+
 class LoginRequired:
     def __init__(self, app):
         self.app = app
@@ -76,7 +83,7 @@ class LoginRequired:
                 headers["X-Robots-Tag"] = "noindex"
             await send(message)
 
-        if path.startswith(OPEN_PREFIX):
+        if path.startswith(OPEN_PREFIX) and _api_open(path, request):
             return await self.app(scope, receive, send)
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD") and origin and urlsplit(origin).netloc != request.headers.get("host"):

@@ -10,6 +10,8 @@ everything stays in the local database.
     python -m app.website settings             upload data/host.env, the AI key and the Google files again after a change
     python -m app.website move                 copy this computer's drafts, numbers and to-dos online, once
     python -m app.website add-video BUSINESS FILE.mp4 TITLE CAPTION.txt "#tag #tag"   put a video online as a draft
+    python -m app.website import-patchlet DATA.json [USERS.json] [--dry-run]   bring Patchlet's journals from Firebase online
+    python -m app.website import-product-shelf [--dry-run] [--replace]   copy Product Shelf's sellers and shops from Neon online
     python -m app.website connect https://...  check the online API, send it all posts, then switch the dashboard over
 """
 import getpass
@@ -242,6 +244,34 @@ def move() -> None:
     print(_ssh("ssh", target, f"cd {shlex.quote(app)} && ~/virtualenv/{shlex.quote(app)}/3.12/bin/python -m app.move_data tmp/move.json; code=$?; rm -f tmp/move.json; exit $code"))
 
 
+def import_patchlet(*given: str) -> None:
+    """Runs import_patchlet.py on the host, next to the online database. The files are removed from the host afterwards."""
+    files = [Path(g) for g in given if g != "--dry-run"]
+    if not 1 <= len(files) <= 2 or not all(f.is_file() for f in files):
+        raise WebsiteError("Give the path of the file with the journals, and if you have it the file with the users")
+    app, names = f"{_site_folder()}/api", ["tmp/patchlet.json", "tmp/patchlet-users.json"][:len(files)]
+    for file, name in zip(files, names):
+        _put(file.read_bytes(), f"{app}/{name}")
+    options = " --auth ".join(names) + (" --dry-run" if "--dry-run" in given else "")
+    print(_ssh("ssh", Settings().deploy_ssh, f"cd {shlex.quote(app)} && ~/virtualenv/{shlex.quote(app)}/3.12/bin/python -m app.import_patchlet {options}; "
+                                             f"code=$?; rm -f {' '.join(names)}; exit $code"))
+
+
+def import_product_shelf(*options: str) -> None:
+    """Reads Neon here, and runs import_product_shelf.py on the host. The data goes straight in, without a file on either side."""
+    from .import_product_shelf import ImportProblem, read_neon
+    if wrong := set(options) - {"--dry-run", "--replace"}:
+        raise WebsiteError(f"I don't know {', '.join(sorted(wrong))}. Nothing was changed")
+    try:
+        data = read_neon(Path(BUSINESSES["product-shelf"]["folder"]) / ".env")
+    except ImportProblem as exc:
+        raise WebsiteError(str(exc)) from None
+    print("In Neon:", ", ".join(f"{name} {len(rows)}" for name, rows in data.items()), flush=True)
+    app = f"{_site_folder()}/api"
+    print(_ssh("ssh", Settings().deploy_ssh, f"cd {shlex.quote(app)} && ~/virtualenv/{shlex.quote(app)}/3.12/bin/python -m app.import_product_shelf {' '.join(options)}",
+               input=json.dumps(data).encode()))
+
+
 def deploy() -> None:
     s = Settings()
     version = pack()
@@ -285,6 +315,6 @@ def connect(url: str) -> None:
 
 if __name__ == "__main__":
     try:
-        {"keys": keys, "pack": pack, "deploy": deploy, "settings": settings, "password": password, "move": move, "add-video": add_video, "connect": connect}[sys.argv[1]](*sys.argv[2:])
+        {"keys": keys, "pack": pack, "deploy": deploy, "settings": settings, "password": password, "move": move, "add-video": add_video, "import-patchlet": import_patchlet, "import-product-shelf": import_product_shelf, "connect": connect}[sys.argv[1]](*sys.argv[2:])
     except WebsiteError as exc:
         sys.exit(str(exc))

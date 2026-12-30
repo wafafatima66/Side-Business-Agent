@@ -1,18 +1,18 @@
 """FastAPI backend for the dashboard."""
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from . import google_signin, login, public_api, scheduler, shop, tasks, website
+from . import google_signin, login, patchlet, patchlet_owner, product_shelf, public_api, scheduler, shop, tasks, website
 from .agents import AGENTS
 from .agents.instagram import make_image
 from .businesses import BUSINESSES
@@ -49,6 +49,10 @@ else:
         allow_headers=["*"],
     )
 app.add_middleware(public_api.ContactCORS)
+app.include_router(patchlet.router)  # before public_api, as it has its own contact form
+app.include_router(patchlet_owner.router)
+app.include_router(product_shelf.router)
+app.include_router(product_shelf.owner)
 app.include_router(public_api.router)
 app.include_router(tasks.router)
 app.include_router(shop.router)  # so the websites can be developed against this backend too
@@ -221,8 +225,9 @@ def _shared(business: str, method: str, path: str, local, **kw):
 
 
 @app.get("/messages")
-def list_messages(business: str):
-    return _shared(business, "GET", "messages", lambda: public_api.messages_of(business))
+def list_messages(business: str, kind: str | None = None, source: str | None = None, limit: int = Query(300, ge=1, le=10_000)):
+    params = {k: v for k, v in {"kind": kind, "source": source, "limit": limit}.items() if v}
+    return _shared(business, "GET", "messages", lambda: public_api.messages_of(business, kind, source, limit), params=params)
 
 
 @app.post("/messages/{message_id}/status")
@@ -233,6 +238,51 @@ def set_message_status(message_id: int, business: str, body: public_api.MessageS
 @app.delete("/messages/{message_id}")
 def delete_message(message_id: int, business: str):
     return _shared(business, "DELETE", f"messages/{message_id}", lambda: public_api.delete_message(business, message_id))
+
+
+def _from_app(business: str, method: str, path: str, local, **kw):
+    """The people of Patchlet and Product Shelf are in the online database, like the messages."""
+    if not website.online():
+        return local()
+    try:
+        return website.call(method, f"{business}/{path}", **kw)
+    except website.TooOld:
+        raise HTTPException(404, "Not found online. If the online version is older than this one, deploy it first")
+    except website.WebsiteError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.get("/patchlet/overview")
+def patchlet_overview(start: date, end: date):
+    return _from_app("patchlet", "GET", "overview", lambda: patchlet_owner.overview(start, end), params={"start": start.isoformat(), "end": end.isoformat()})
+
+
+@app.get("/patchlet/people")
+def patchlet_people(search: str = Query("", max_length=200), sort: patchlet_owner.Sort = "last_seen", down: bool = True,
+                    limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
+    return _from_app("patchlet", "GET", "people", lambda: patchlet_owner.people(search, sort, down, limit, offset),
+                     params={"search": search, "sort": sort, "down": down, "limit": limit, "offset": offset})
+
+
+@app.get("/patchlet/people/{uid}")
+def patchlet_person(uid: str):
+    return _from_app("patchlet", "GET", f"people/{quote(uid, safe='')}", lambda: patchlet_owner.one_person(uid))
+
+
+@app.get("/patchlet/streaks")
+def patchlet_streaks(by: patchlet.By = "current"):
+    return _from_app("patchlet", "GET", "streaks", lambda: patchlet_owner.streak_list(by), params={"by": by})
+
+
+@app.post("/patchlet/people/{uid}/hide-nickname")
+def patchlet_hide_nickname(uid: str):
+    return _from_app("patchlet", "POST", f"people/{quote(uid, safe='')}/hide-nickname", lambda: patchlet_owner.hide_nickname(uid))
+
+
+@app.get("/product-shelf/sellers")
+def product_shelf_sellers(search: str = Query("", max_length=200), limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
+    return _from_app("product-shelf", "GET", "sellers", lambda: product_shelf.sellers(search, limit, offset),
+                     params={"search": search, "limit": limit, "offset": offset})
 
 
 @app.get("/shop")

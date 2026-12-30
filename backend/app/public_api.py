@@ -72,16 +72,25 @@ def visitor(request: Request) -> str:
     return (seen or (request.client.host if request.client else "") or "unknown")[:64]
 
 
+PATCHLET = "/api/v1/patchlet"
+# What Patchlet's website and app may call (patchlet.py). Everything else under PATCHLET is only for the dashboard.
+PATCHLET_APP = re.compile(PATCHLET + r"/(journal(/pages/[^/]+)?|activity(/day|/download)?|leaderboard(/me)?|contact)")
+
+
 class ContactCORS:
-    """Lets the browsers of static sites call their own contact endpoint, and nothing else."""
+    """Lets the browsers of static sites call their own contact endpoint, and Patchlet's call its app endpoints. Nothing else."""
 
     def __init__(self, app):
         self.app = app
         self.sites = {f"/api/v1/{site}/contact": CORSMiddleware(app, allow_origins=biz["contact_from"], allow_methods=["POST"], allow_headers=["Content-Type"])
                       for site, biz in BUSINESSES.items() if biz.get("contact_from")}
+        self.patchlet = CORSMiddleware(app, allow_origins=BUSINESSES["patchlet"]["contact_from"], allow_methods=["GET", "POST", "PUT", "DELETE"],
+                                       allow_headers=["Authorization", "Content-Type"])
 
     async def __call__(self, scope, receive, send):
-        await self.sites.get(scope.get("path"), self.app)(scope, receive, send)
+        path = scope.get("path", "")
+        app = self.patchlet if PATCHLET_APP.fullmatch(path) else self.sites.get(path, self.app)
+        await app(scope, receive, send)
 
 
 def _too_many(who: str, limit: int) -> bool:
@@ -98,9 +107,13 @@ def _too_many(who: str, limit: int) -> bool:
     return False
 
 
-def _admin(x_admin_key: str = Header("")):
+def admin_key_ok(given: str) -> bool:
     key = Settings().website_admin_key.strip()
-    if not key or not secrets.compare_digest(x_admin_key.encode(), key.encode()):
+    return bool(key) and secrets.compare_digest(given.encode(), key.encode())
+
+
+def _admin(x_admin_key: str = Header("")):
+    if not admin_key_ok(x_admin_key):
         raise HTTPException(401, "Wrong or missing X-Admin-Key")
 
 
@@ -141,6 +154,10 @@ def get_post(site: str, slug: str, response: Response):
 
 @router.post("/{site}/contact", status_code=201)
 def contact(site: str, form: ContactForm, request: Request, x_api_key: str = Header(""), origin: str = Header("")):
+    return save_contact(site, form, request, x_api_key, origin)
+
+
+def save_contact(site: str, form: ContactForm, request: Request, x_api_key: str, origin: str, uid: str | None = None):
     biz = _site(site, "contact")
     from_browser = biz.get("contact_from")
     key = "" if from_browser else (getattr(Settings(), biz["api_key"]) or "").strip()
@@ -158,7 +175,7 @@ def contact(site: str, form: ContactForm, request: Request, x_api_key: str = Hea
     if (from_browser and _too_many(f"{site} {visitor(request)}", MESSAGES_PER_VISITOR)) or _too_many(site, MESSAGES_PER_MINUTE):
         return _refuse(429, "Too many messages. Try again in a minute.")
     with SessionLocal() as db:
-        db.add(ContactMessage(business=site, **form.model_dump(exclude={"website"})))
+        db.add(ContactMessage(business=site, uid=uid, **form.model_dump(exclude={"website"})))
         db.commit()
     return {"success": True}
 
@@ -197,15 +214,20 @@ def _message(db, site: str, message_id: int) -> ContactMessage:
 
 
 @router.get("/{site}/messages", dependencies=[Depends(_admin)])
-def list_messages(site: str):
-    return messages_of(site)
+def list_messages(site: str, kind: str | None = None, source: str | None = None, limit: int = Query(300, ge=1, le=10_000)):
+    return messages_of(site, kind, source, limit)
 
 
-def messages_of(site: str) -> dict:
+def messages_of(site: str, kind: str | None = None, source: str | None = None, limit: int = 300) -> dict:
+    """The newest messages. total counts every message that fits the filters, unread every new one."""
     biz = _site(site, "contact")
+    mine = ContactMessage.business == site
+    where = [mine] + ([ContactMessage.kind == kind] if kind else []) + ([ContactMessage.source == source] if source else [])
+    count = select(func.count(ContactMessage.id))
     with SessionLocal() as db:
-        q = select(ContactMessage).where(ContactMessage.business == site).order_by(ContactMessage.created_at.desc()).limit(300)
-        return {"ready": bool(biz.get("contact_from") or getattr(Settings(), biz["api_key"])), "messages": [m.to_dict() for m in db.scalars(q)]}
+        q = select(ContactMessage).where(*where).order_by(ContactMessage.created_at.desc(), ContactMessage.id.desc()).limit(limit)
+        return {"ready": bool(biz.get("contact_from") or getattr(Settings(), biz["api_key"])), "messages": [m.to_dict() for m in db.scalars(q)],
+                "total": db.scalar(count.where(*where)), "unread": db.scalar(count.where(mine, ContactMessage.status == "new"))}
 
 
 @router.post("/{site}/messages/{message_id}/status", dependencies=[Depends(_admin)])
