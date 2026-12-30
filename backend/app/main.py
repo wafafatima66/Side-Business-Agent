@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from . import google_signin, login, patchlet, patchlet_owner, product_shelf, public_api, scheduler, shop, tasks, website
+from . import google_signin, legal, login, patchlet, patchlet_owner, product_shelf, public_api, scheduler, shop, tasks, website
 from .agents import AGENTS
 from .agents.instagram import make_image
 from .businesses import BUSINESSES
@@ -49,6 +49,7 @@ else:
         allow_headers=["*"],
     )
 app.add_middleware(public_api.ContactCORS)
+app.include_router(legal.router)
 app.include_router(patchlet.router)  # before public_api, as it has its own contact form
 app.include_router(patchlet_owner.router)
 app.include_router(product_shelf.router)

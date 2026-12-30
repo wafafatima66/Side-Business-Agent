@@ -54,9 +54,10 @@ def status() -> dict:
         client = _client()
     except SignInError as exc:
         return {"client": False, "signed_in": False, "problem": str(exc)}
-    saved = _saved()
+    saved = _saved() or {}
+    expired = bool(saved.get("expired"))
     return {"online": Settings().hosted, "client": bool(client), "desktop": bool(client and client["desktop"]),
-            "signed_in": bool(saved), "email": (saved or {}).get("email")}
+            "signed_in": bool(saved) and not expired, "expired": expired, "email": saved.get("email")}
 
 
 def start() -> str:
@@ -108,6 +109,13 @@ def finish(state: str, code: str) -> str:
     return email
 
 
+def _mark_expired(saved: dict) -> None:
+    """Remembers that Google refused this sign-in, so the dashboard offers to sign in again."""
+    now = _saved()
+    if now and now.get("refresh_token") == saved["refresh_token"]:  # not when someone just signed in again
+        Path(Settings().google_user_file).write_text(json.dumps({**now, "expired": True}))
+
+
 def headers() -> dict | None:
     """Auth headers for Search Console from the owner's sign-in, or None when nobody has signed in."""
     saved, client = _saved(), _client()
@@ -121,6 +129,7 @@ def headers() -> dict | None:
     except httpx.HTTPError:
         raise SignInError("Couldn't reach Google") from None
     if resp.status_code == 400 and resp.json().get("error") == "invalid_grant":
+        _mark_expired(saved)
         raise SignInError("Your Google sign-in has expired or was removed. Press Sign in with Google again")
     if resp.is_error:
         raise SignInError(f"Google said {resp.status_code} when renewing the sign-in")

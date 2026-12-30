@@ -19,9 +19,10 @@ from starlette.datastructures import MutableHeaders
 
 from .config import settings
 from .db import LoginFailure, SessionLocal
+from .legal import PAGES, PRIVACY, TERMS
 from .public_api import PATCHLET, PATCHLET_APP, admin_key_ok, visitor
 
-OPEN = {"/health", "/login"}
+OPEN = {"/health", "/login", *PAGES}
 OPEN_PREFIX = "/api/v1/"  # the websites' API, which checks its own keys (public_api.py)
 COOKIE = "__Host-session"
 DAYS = 30
@@ -106,11 +107,13 @@ h1{font-size:21px;margin:16px 0 18px}label{display:block;font-weight:600;font-si
 input,button{width:100%;font:inherit;padding:11px 13px;border-radius:9px;border:1px solid #cfcdda}
 button{margin-top:14px;background:#5b21d6;border-color:#5b21d6;color:#fff;font-weight:600;cursor:pointer}
 input:focus-visible,button:focus-visible{outline:3px solid #c4b1f5;outline-offset:1px}
+.links{margin:18px 0 0;font-size:13px;text-align:center}.links a{color:#5d5b6b}
 .bad{margin:0 0 14px;padding:10px 12px;border-radius:9px;background:#fdecec;color:#9b1c1c;font-size:14px}</style></head>
 <body><form method="post" action="/login"><div class="logo" aria-hidden="true">S</div><h1>Side Business Backstage</h1>__NOTE__
 <input type="text" name="username" value="dashboard" autocomplete="username" hidden>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus>
-<button>Sign in</button></form></body></html>"""
+<button>Sign in</button>
+<p class="links"><a href="__PRIVACY__">Privacy Policy</a> · <a href="__TERMS__">Terms of Service</a></p></form></body></html>""".replace("__PRIVACY__", PRIVACY).replace("__TERMS__", TERMS)
 
 
 def _page(note: str = "", status: int = 200) -> HTMLResponse:

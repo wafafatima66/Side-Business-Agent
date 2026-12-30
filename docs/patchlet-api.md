@@ -304,13 +304,16 @@ The form that is on the website now keeps working without changes.
 
 ## Bringing the journals over from Firebase
 
-1. Save Firestore's data as one file, in this shape. Keep it in `backend/data`, which is never committed: it holds people's journals.
+The new app also moves a person's journal itself, the first time they open it. This import brings everyone at once.
 
-   ```json
-   { "<uid>": { "profile": { "name": "Ana", "avatar": "data:...", "order": ["cover"], "created": 1780000000000 }, "pages": { "cover": { "kind": "cover", "updated": 0, "preview": "data:..." } } } }
+1. In [Google Cloud > IAM](https://console.cloud.google.com/iam-admin/iam?project=patchlet), press Grant access and add the `client_email` from `backend/data/google-key.json` with two roles: **Cloud Datastore Viewer** and **Firebase Authentication Viewer**. Both can only read.
+2. In the `backend` folder, save the journals and emails from Firebase:
+
+   ```powershell
+   .venv\Scripts\python.exe -m app.export_patchlet
    ```
 
-2. For the emails, run `firebase auth:export users.json --project patchlet`. Only the emails are read from it.
+   This makes `data/patchlet.json` and `data/users.json`, which are never committed. People whose app has moved their journal already are left out.
 3. In the `backend` folder, first only count, for the online database:
 
    ```powershell
@@ -318,6 +321,7 @@ The form that is on the website now keeps working without changes.
    ```
 
 4. Run it again without `--dry-run`. It shows what was added, updated and skipped, and which pages couldn't be brought over.
+5. Delete the two files, as they hold people's private journals, and remove the two roles again.
 
 It is safe to run again: the page with the newer `updated` stays. But do the last run **before** people use the new version. A page or account that somebody deletes afterwards would come back with another import.
 

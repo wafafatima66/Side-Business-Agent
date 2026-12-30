@@ -37,7 +37,7 @@ const STEPS: { title: string; gives: string; steps: React.ReactNode[] }[] = [
     ],
   },
 ];
-type GoogleStatus = { online?: boolean; client: boolean; desktop?: boolean; signed_in: boolean; email?: string | null; problem?: string };
+type GoogleStatus = { online?: boolean; client: boolean; desktop?: boolean; signed_in: boolean; expired?: boolean; email?: string | null; problem?: string };
 
 function GoogleSignIn({ onChange }: { onChange: () => void }) {
   const { data, reload } = usePoll<GoogleStatus>("/google/status", 15000);
@@ -57,7 +57,8 @@ function GoogleSignIn({ onChange }: { onChange: () => void }) {
           <b>Search Console</b>
           <div className="muted">
             {data.signed_in ? <>Signed in as {data.email || "your Google account"}. The dashboard can only read search data.</>
-              : data.online ? <>Google only allows this sign-in on your own computer. Sign in on the dashboard there, then run <code>python -m app.website settings</code>.</>
+              : data.expired && !data.online ? <>Your sign-in has expired. Sign in again as {data.email || "the Google account that owns your websites"}.</>
+              : data.online ? <>{data.expired && "Your sign-in has expired. "}Google only allows this sign-in on your own computer. Sign in on the dashboard there, then run <code>python -m app.website settings</code>.</>
               : data.client ? <>Sign in once with the Google account that owns your websites in Search Console.</>
               : data.problem ?? <>First save the sign-in file in <code>backend/data</code>. See &quot;Search Console: sign in with Google&quot; below.</>}
           </div>
